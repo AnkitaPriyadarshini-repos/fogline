@@ -38,39 +38,73 @@ export function formatSignedMinutes(min: number): string {
   return min > 0 ? `+${min}m` : `${min}m`;
 }
 
+export function formatFogSeverityLabel(
+  level: "LOW" | "MODERATE" | "SEVERE",
+  stationCode: string
+): string {
+  switch (level) {
+    case "SEVERE":
+      return `Dense Fog · ${stationCode}`;
+    case "MODERATE":
+      return `Moderate Fog · ${stationCode}`;
+    default:
+      return `Clear / Light Mist · ${stationCode}`;
+  }
+}
+
 export const STATUS_STYLES: Record<
   RiskStatus,
   {
     label: string;
     hex: string;
+    tintHex: string;
     badgeBg: string;
     badgeText: string;
     badgeBorder: string;
+    softSurface: string;
     railClass: string;
+    barClass: string;
   }
 > = {
   SAFE: {
     label: "SAFE",
-    hex: "#0F7A4A",
-    badgeBg: "bg-[#0F7A4A]/10",
-    badgeText: "text-[#0F7A4A]",
-    badgeBorder: "border-[#0F7A4A]/30",
-    railClass: "bg-[#0F7A4A]",
+    hex: "#059669",
+    tintHex: "#ECFDF5",
+    badgeBg: "bg-[#ECFDF5]",
+    badgeText: "text-[#059669]",
+    badgeBorder: "border-[#A7F3D0]",
+    softSurface: "border-[#A7F3D0] bg-[#ECFDF5]",
+    railClass: "bg-[#059669]",
+    barClass: "bg-[#059669]",
   },
   WATCH: {
     label: "WATCH",
-    hex: "#C27803",
-    badgeBg: "bg-[#C27803]/10",
-    badgeText: "text-[#C27803]",
-    badgeBorder: "border-[#C27803]/30",
-    railClass: "bg-[#C27803]",
+    hex: "#D97706",
+    tintHex: "#FFFBEB",
+    badgeBg: "bg-[#FFFBEB]",
+    badgeText: "text-[#D97706]",
+    badgeBorder: "border-[#FDE68A]",
+    softSurface: "border-[#FDE68A] bg-[#FFFBEB]",
+    railClass: "bg-[#D97706]",
+    barClass: "bg-[#D97706]",
   },
   MISS_LIKELY: {
     label: "MISS_LIKELY",
-    hex: "#C81E1E",
-    badgeBg: "bg-[#C81E1E]/10",
-    badgeText: "text-[#C81E1E]",
-    badgeBorder: "border-[#C81E1E]/30",
-    railClass: "bg-[#C81E1E]",
+    hex: "#DC2626",
+    tintHex: "#FEF2F2",
+    badgeBg: "bg-[#FEF2F2]",
+    badgeText: "text-[#DC2626]",
+    badgeBorder: "border-[#FECACA]",
+    softSurface: "border-[#FECACA] bg-[#FEF2F2]",
+    railClass: "bg-[#DC2626]",
+    barClass: "bg-[#DC2626]",
   },
+};
+
+export const AWS_SOURCE_BADGE_STYLES: Record<string, string> = {
+  EventBridge: "border-[#F59E0B]/40 bg-[#FFFBEB] text-[#B45309]",
+  Lambda: "border-[#F59E0B]/40 bg-[#FFFBEB] text-[#B45309]",
+  DynamoDB: "border-[#F59E0B]/40 bg-[#FFFBEB] text-[#B45309]",
+  SNS: "border-[#F59E0B]/40 bg-[#FFFBEB] text-[#B45309]",
+  Simulator: "border-slate-200 bg-slate-100 text-slate-700",
 };

@@ -2,7 +2,9 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { Terminal, X } from "lucide-react";
+import { useEffect } from "react";
 import {
+  AWS_SOURCE_BADGE_STYLES,
   formatAuditTimestamp,
   formatIstTime,
   formatSignedMinutes,
@@ -16,11 +18,20 @@ interface RiskBreakdownProps {
 }
 
 export function RiskBreakdown({ trip, onClose }: RiskBreakdownProps) {
+  useEffect(() => {
+    if (!trip) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [trip, onClose]);
+
   return (
     <AnimatePresence>
       {trip && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-[#111111]/30 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex justify-end bg-[#0B1220]/45 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
           aria-label="Transparent risk breakdown and event audit trail"
@@ -31,22 +42,22 @@ export function RiskBreakdown({ trip, onClose }: RiskBreakdownProps) {
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ duration: 0.22, ease: "easeOut" }}
-            className="flex h-full w-full max-w-xl flex-col border-l border-[#E2E2DD] bg-[#FFFFFF] shadow-xl"
+            className="flex h-full w-full max-w-xl flex-col border-l border-[#E2E8F0] bg-[#FFFFFF] shadow-2xl"
           >
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-[#E2E2DD] px-5 py-4">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] bg-[#0B1220] px-5 py-4 text-white">
               <div>
-                <div className="font-mono text-[11px] uppercase tracking-wider text-[#5C5C57]">
+                <div className="font-mono text-[11px] uppercase tracking-wider text-slate-300">
                   TRANSPARENT RISK ENGINE · AUDIT DRAWER
                 </div>
-                <h3 className="mt-0.5 font-mono text-base font-bold text-[#111111]">
+                <h3 className="mt-0.5 font-mono text-base font-bold text-white">
                   {trip.corridorLabel}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                className="border border-[#E2E2DD] p-1.5 text-[#5C5C57] transition-colors hover:border-[#111111] hover:text-[#111111]"
+                className="rounded-lg border border-white/15 bg-white/10 p-1.5 text-slate-200 transition-colors hover:bg-white/20 hover:text-white"
                 aria-label="Close drawer"
               >
                 <X className="h-4 w-4" />
@@ -57,11 +68,11 @@ export function RiskBreakdown({ trip, onClose }: RiskBreakdownProps) {
               {/* Step-by-Step Mathematical Formula */}
               <section>
                 <div className="mb-2.5 flex items-center justify-between">
-                  <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-[#111111]">
-                    1. Deterministic Buffer & Risk Derivation
+                  <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-[#0F172A]">
+                    1. Deterministic Buffer &amp; Risk Derivation
                   </h4>
                   <span
-                    className={`border px-2 py-0.5 font-mono text-[11px] font-bold ${
+                    className={`rounded-lg border px-2.5 py-0.5 font-mono text-[11px] font-bold ${
                       STATUS_STYLES[trip.evaluation.status].badgeBg
                     } ${STATUS_STYLES[trip.evaluation.status].badgeText} ${
                       STATUS_STYLES[trip.evaluation.status].badgeBorder
@@ -71,12 +82,12 @@ export function RiskBreakdown({ trip, onClose }: RiskBreakdownProps) {
                   </span>
                 </div>
 
-                <div className="divide-y divide-[#E2E2DD] border border-[#E2E2DD] bg-[#F7F7F5] font-mono text-xs">
-                  <div className="p-3">
-                    <div className="text-[11px] text-[#5C5C57]">
+                <div className="divide-y divide-[#E2E8F0] overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] font-mono text-xs">
+                  <div className="p-3.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[#475569]">
                       SCHEDULED TRANSFER GAP
                     </div>
-                    <div className="mt-1 flex items-center justify-between text-[#111111]">
+                    <div className="mt-1 flex items-center justify-between text-[#0F172A]">
                       <span>
                         leg2Dep ({formatIstTime(trip.leg2.scheduledDep)}) − leg1Arr (
                         {formatIstTime(trip.leg1.scheduledArr)})
@@ -87,14 +98,14 @@ export function RiskBreakdown({ trip, onClose }: RiskBreakdownProps) {
                     </div>
                   </div>
 
-                  <div className="p-3">
-                    <div className="text-[11px] text-[#5C5C57]">
+                  <div className="p-3.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[#475569]">
                       EFFECTIVE BUFFER FORMULA
                     </div>
-                    <div className="mt-1 text-[11px] text-[#5C5C57]">
+                    <div className="mt-1 text-[11px] text-[#475569]">
                       (leg2Dep − (leg1Arr + currentDelayMin)) − stationTransferMin
                     </div>
-                    <div className="mt-1 flex items-center justify-between text-[#111111]">
+                    <div className="mt-1 flex items-center justify-between text-[#0F172A]">
                       <span>
                         ({trip.evaluation.scheduledGapMin} − {trip.currentDelayMin}) −{" "}
                         {trip.stationTransferMin}
@@ -105,14 +116,14 @@ export function RiskBreakdown({ trip, onClose }: RiskBreakdownProps) {
                     </div>
                   </div>
 
-                  <div className="p-3">
-                    <div className="text-[11px] text-[#5C5C57]">
+                  <div className="p-3.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[#475569]">
                       PERSONAL RISK MARGIN
                     </div>
-                    <div className="mt-1 text-[11px] text-[#5C5C57]">
+                    <div className="mt-1 text-[11px] text-[#475569]">
                       effectiveBufferMin − personalBufferMin
                     </div>
-                    <div className="mt-1 flex items-center justify-between text-[#111111]">
+                    <div className="mt-1 flex items-center justify-between text-[#0F172A]">
                       <span>
                         {trip.evaluation.effectiveBufferMin} − {trip.personalBufferMin}
                       </span>
@@ -127,31 +138,31 @@ export function RiskBreakdown({ trip, onClose }: RiskBreakdownProps) {
                     </div>
                   </div>
 
-                  <div className="p-3">
-                    <div className="text-[11px] text-[#5C5C57]">
+                  <div className="p-3.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[#475569]">
                       CLASSIFICATION THRESHOLDS
                     </div>
-                    <div className="mt-1 grid grid-cols-3 gap-1.5 text-[10px]">
-                      <div className="border border-[#0F7A4A]/30 bg-white px-2 py-1 text-[#0F7A4A]">
+                    <div className="mt-1.5 grid grid-cols-3 gap-2 text-[10px] font-semibold">
+                      <div className="rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-1.5 text-center text-[#059669]">
                         SAFE: ≥ 20m
                       </div>
-                      <div className="border border-[#C27803]/30 bg-white px-2 py-1 text-[#C27803]">
+                      <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1.5 text-center text-[#D97706]">
                         WATCH: 0–19m
                       </div>
-                      <div className="border border-[#C81E1E]/30 bg-white px-2 py-1 text-[#C81E1E]">
+                      <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2 py-1.5 text-center text-[#DC2626]">
                         MISS: &lt; 0m
                       </div>
                     </div>
                   </div>
 
-                  <div className="p-3">
-                    <div className="text-[11px] text-[#5C5C57]">
+                  <div className="p-3.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[#475569]">
                       FOG-WEIGHTED RISK SCORE (0.00 – 1.00)
                     </div>
-                    <div className="mt-1 text-[11px] text-[#5C5C57]">
+                    <div className="mt-1 text-[11px] text-[#475569]">
                       clamp(sigmoid((netMargin − 6) / 11) × fogMultiplier, 0, 1)
                     </div>
-                    <div className="mt-1 flex items-center justify-between text-[#111111]">
+                    <div className="mt-1 flex items-center justify-between text-[#0F172A]">
                       <span>
                         {trip.evaluation.baseSigmoidScore.toFixed(2)} ×{" "}
                         {trip.fogSeverityMultiplier.toFixed(2)} ({trip.fogCorridorLevel})
@@ -167,37 +178,42 @@ export function RiskBreakdown({ trip, onClose }: RiskBreakdownProps) {
               {/* Event Audit Trail */}
               <section>
                 <div className="mb-2.5 flex items-center gap-2">
-                  <Terminal className="h-3.5 w-3.5 text-[#111111]" />
-                  <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-[#111111]">
-                    2. Event-Driven Execution Audit Trail
+                  <Terminal className="h-4 w-4 text-[#F59E0B]" />
+                  <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-[#0F172A]">
+                    2. Event-Driven AWS Audit Trail
                   </h4>
                 </div>
 
-                <div className="divide-y divide-[#E2E2DD] border border-[#E2E2DD]">
+                <div className="divide-y divide-[#E2E8F0] overflow-hidden rounded-xl border border-[#E2E8F0]">
                   {trip.auditTrail.map((evt) => (
-                    <div key={evt.id} className="p-3 font-mono text-xs">
-                      <div className="flex items-center justify-between gap-2">
+                    <div key={evt.id} className="bg-white p-3.5 font-mono text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <span className="border border-[#E2E2DD] bg-[#F7F7F5] px-1.5 py-0.5 text-[10px] font-bold text-[#111111]">
+                          <span
+                            className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                              AWS_SOURCE_BADGE_STYLES[evt.source] ??
+                              "border-slate-200 bg-slate-100 text-slate-700"
+                            }`}
+                          >
                             {evt.source}
                           </span>
-                          <span className="font-semibold text-[#111111]">
+                          <span className="font-semibold text-[#0F172A]">
                             {evt.action}
                           </span>
                         </div>
                         <span
                           className={`text-[10px] font-bold ${
                             evt.status === "ALERT"
-                              ? "text-[#C81E1E]"
+                              ? "text-[#DC2626]"
                               : evt.status === "SUPPRESSED"
-                                ? "text-[#C27803]"
-                                : "text-[#0F7A4A]"
+                                ? "text-[#D97706]"
+                                : "text-[#059669]"
                           }`}
                         >
                           {evt.status} · {formatAuditTimestamp(evt.timestamp)}
                         </span>
                       </div>
-                      <p className="mt-1 text-[11px] leading-relaxed text-[#5C5C57]">
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-[#475569]">
                         {evt.detail}
                       </p>
                     </div>

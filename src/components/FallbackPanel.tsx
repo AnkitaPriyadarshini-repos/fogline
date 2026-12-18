@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ShieldAlert, TrainFront } from "lucide-react";
+import { ArrowRight, CheckCircle2, ShieldAlert, Sparkles, TrainFront } from "lucide-react";
 import { formatIstTime } from "@/lib/format";
 import type { SelectedFallback } from "@/lib/types";
 
@@ -17,14 +17,14 @@ export function FallbackPanel({
 }: FallbackPanelProps) {
   if (!fallback) {
     return (
-      <div className="mt-4 border border-[#C81E1E]/35 bg-[#C81E1E]/[0.04] p-3.5">
-        <div className="flex items-center gap-2 font-mono text-xs font-semibold text-[#C81E1E]">
+      <div className="mt-4 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4">
+        <div className="flex items-center gap-2 font-mono text-xs font-bold text-[#DC2626]">
           <ShieldAlert className="h-4 w-4 shrink-0" />
           NO SAME-DAY FALLBACK MEETS ≥ {stationTransferMin + 15}m POST-ARRIVAL CONSTRAINT
         </div>
-        <p className="mt-1 text-xs text-[#5C5C57]">
+        <p className="mt-1.5 text-xs text-slate-600">
           Leg 1 projected arrival exceeds all scheduled departures from{" "}
-          <span className="font-mono font-semibold text-[#111111]">
+          <span className="font-mono font-semibold text-[#0F172A]">
             {transferCode}
           </span>{" "}
           for this corridor window. Recommend overnight station hold or alternate terminus.
@@ -34,17 +34,19 @@ export function FallbackPanel({
   }
 
   return (
-    <div className="mt-4 border border-[#C81E1E]/35 bg-[#FFFDFD] p-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E2DD] pb-2.5">
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1 bg-[#C81E1E] px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-white">
-            FALLBACK ACTIVE
+    <div className="mt-4 rounded-xl border border-[#C7D2FE] bg-[#EEF2FF] p-4 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#C7D2FE]/80 pb-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 rounded-md bg-[#4F46E5] px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-white">
+            <Sparkles className="h-3 w-3" />
+            RECOVERY OPTION ACTIVE
           </span>
-          <span className="font-mono text-xs font-semibold text-[#111111]">
+          <span className="font-mono text-xs font-bold text-[#1E1B4B]">
             EARLIEST VIABLE REBOOKING FROM {transferCode}
           </span>
         </div>
-        <span className="font-mono text-[11px] font-semibold text-[#0F7A4A]">
+        <span className="inline-flex items-center gap-1 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#059669]">
+          <CheckCircle2 className="h-3 w-3" />
           +{fallback.connectionMarginMin}m MARGIN AFTER {stationTransferMin}m TRANSFER
         </span>
       </div>
@@ -52,43 +54,49 @@ export function FallbackPanel({
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-center">
         <div className="sm:col-span-5">
           <div className="flex items-center gap-2">
-            <TrainFront className="h-4 w-4 text-[#111111]" />
-            <span className="font-mono text-sm font-bold text-[#111111]">
-              {fallback.trainNumber}
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#4F46E5]/15 text-[#4F46E5]">
+              <TrainFront className="h-4 w-4" />
             </span>
-            <span className="text-sm font-semibold text-[#111111]">
-              {fallback.trainName}
-            </span>
-          </div>
-          <div className="mt-1 flex items-center gap-2 font-mono text-[11px] text-[#5C5C57]">
-            <span>{fallback.platform}</span>
-            <span>·</span>
-            <span>{fallback.seatClassSummary}</span>
+            <div>
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-sm font-bold text-[#1E1B4B]">
+                  {fallback.trainNumber}
+                </span>
+                <span className="text-sm font-semibold text-[#0F172A]">
+                  {fallback.trainName}
+                </span>
+              </div>
+              <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px] text-[#4338CA]">
+                <span>{fallback.platform}</span>
+                <span>·</span>
+                <span>{fallback.seatClassSummary}</span>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 font-mono sm:col-span-4">
+        <div className="flex items-center gap-3 rounded-lg border border-[#C7D2FE]/70 bg-white/80 px-3 py-2 font-mono sm:col-span-4">
           <div>
-            <div className="text-[10px] uppercase text-[#5C5C57]">
+            <div className="text-[10px] uppercase text-slate-500">
               DEP {fallback.fromCode}
             </div>
-            <div className="text-sm font-bold text-[#111111] tabular-nums">
+            <div className="text-sm font-bold tabular-nums text-[#0F172A]">
               {formatIstTime(fallback.scheduledDep)}
             </div>
           </div>
-          <ArrowRight className="h-3.5 w-3.5 text-[#5C5C57]" />
+          <ArrowRight className="h-3.5 w-3.5 text-[#4F46E5]" />
           <div>
-            <div className="text-[10px] uppercase text-[#5C5C57]">
+            <div className="text-[10px] uppercase text-slate-500">
               ARR {fallback.toCode}
             </div>
-            <div className="text-sm font-bold text-[#111111] tabular-nums">
+            <div className="text-sm font-bold tabular-nums text-[#0F172A]">
               {formatIstTime(fallback.scheduledArr)}
             </div>
           </div>
         </div>
 
         <div className="sm:col-span-3 sm:text-right">
-          <span className="inline-block border border-[#0F7A4A]/35 bg-[#0F7A4A]/10 px-2 py-1 font-mono text-[11px] font-semibold text-[#0F7A4A]">
+          <span className="inline-block rounded-lg border border-[#4F46E5]/30 bg-white px-2.5 py-1 font-mono text-[11px] font-bold text-[#4F46E5]">
             {fallback.arrivalAfterTransferMin}m POST-ARRIVAL
           </span>
         </div>

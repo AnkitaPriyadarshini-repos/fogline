@@ -9,18 +9,25 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        canvas: "#F7F7F5",
+        canvas: "#F4F6F9",
         surface: "#FFFFFF",
-        hairline: "#E2E2DD",
-        ink: "#111111",
-        muted: "#5C5C57",
-        safe: "#0F7A4A",
-        watch: "#C27803",
-        crimson: "#C81E1E",
+        hairline: "#E2E8F0",
+        midnight: "#0B1220",
+        ink: "#0F172A",
+        muted: "#475569",
+        safe: "#059669",
+        watch: "#D97706",
+        crimson: "#DC2626",
+        indigoPulse: "#4F46E5",
+        awsAmber: "#F59E0B",
       },
       fontFamily: {
         sans: ["var(--font-sans)", "Inter", "system-ui", "sans-serif"],
         mono: ["var(--font-mono)", "JetBrains Mono", "monospace"],
+      },
+      boxShadow: {
+        card: "0 1px 3px rgba(15, 23, 42, 0.06)",
+        "card-hover": "0 8px 24px -6px rgba(15, 23, 42, 0.10)",
       },
     },
   },

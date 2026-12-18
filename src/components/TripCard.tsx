@@ -2,13 +2,18 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  AlertTriangle,
   ArrowRight,
   Calculator,
+  CheckCircle2,
   CloudFog,
   RotateCcw,
-  Train,
+  ShieldAlert,
+  TrainFront,
+  Zap,
 } from "lucide-react";
 import {
+  formatFogSeverityLabel,
   formatIstDateTime,
   formatIstTime,
   formatSignedMinutes,
@@ -20,8 +25,17 @@ import { FallbackPanel } from "./FallbackPanel";
 interface TripCardProps {
   trip: TripRecord;
   isSimulating: boolean;
-  onSimulate: (tripId: string, options: { deltaMin?: number; reset?: boolean }) => void;
+  onSimulate: (
+    tripId: string,
+    options: { deltaMin?: number; reset?: boolean }
+  ) => void;
   onInspect: (trip: TripRecord) => void;
+}
+
+function StatusIcon({ status }: { status: TripRecord["evaluation"]["status"] }) {
+  if (status === "SAFE") return <CheckCircle2 className="h-3.5 w-3.5" />;
+  if (status === "WATCH") return <AlertTriangle className="h-3.5 w-3.5" />;
+  return <ShieldAlert className="h-3.5 w-3.5" />;
 }
 
 export function TripCard({
@@ -34,239 +48,314 @@ export function TripCard({
   const style = STATUS_STYLES[evaluation.status];
   const isDelayed = trip.currentDelayMin > 0;
 
-  // Visual progress bar width for net margin / buffer health
-  const bufferHealthPct = Math.max(
-    4,
-    Math.min(100, Math.round(((evaluation.netMarginMin + 40) / 80) * 100))
+  // Buffer gap bar proportions for the visual timeline strip
+  const requiredBufferMin = trip.stationTransferMin + trip.personalBufferMin;
+  const totalWindowMin = Math.max(
+    1,
+    evaluation.scheduledGapMin,
+    requiredBufferMin + 20
+  );
+  const delayConsumedPct = Math.min(
+    100,
+    Math.round((trip.currentDelayMin / totalWindowMin) * 100)
+  );
+  const transferPct = Math.min(
+    100 - delayConsumedPct,
+    Math.round((trip.stationTransferMin / totalWindowMin) * 100)
+  );
+  const remainingMarginPct = Math.max(
+    0,
+    Math.min(
+      100 - delayConsumedPct - transferPct,
+      Math.round((Math.max(0, evaluation.effectiveBufferMin) / totalWindowMin) * 100)
+    )
   );
 
   return (
     <motion.article
       layout
-      initial={{ opacity: 0, y: 6 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, ease: "easeOut" }}
-      className="relative border border-[#E2E2DD] bg-[#FFFFFF] transition-colors hover:border-[#C9C9C2]"
+      transition={{ duration: 0.22, ease: "easeOut" }}
+      className="group relative overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(15,23,42,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-[0_8px_24px_-6px_rgba(15,23,42,0.10)]"
     >
-      {/* Left 3px Status Rail */}
+      {/* Left 4px Semantic Status Accent Rail */}
       <div
-        className={`absolute bottom-0 left-0 top-0 w-[3px] transition-colors duration-300 ${style.railClass}`}
+        className={`absolute bottom-0 left-0 top-0 w-1 transition-colors duration-300 ${style.railClass}`}
         aria-hidden="true"
       />
 
       <div className="p-4 pl-5 sm:p-5 sm:pl-6">
         {/* Card Header Row */}
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E2DD] pb-3.5">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-mono text-base font-bold tracking-tight text-[#111111] sm:text-lg">
+              <h2 className="font-mono text-base font-bold tracking-tight text-[#0F172A] sm:text-lg">
                 {trip.corridorLabel}
               </h2>
-              <span className="border border-[#E2E2DD] bg-[#F7F7F5] px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[#5C5C57]">
-                {trip.corridorTag}
-              </span>
-              <span className="inline-flex items-center gap-1 border border-[#E2E2DD] bg-white px-2 py-0.5 font-mono text-[10px] text-[#5C5C57]">
+
+              {/* Corridor Fog Severity Pill */}
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium ${
+                  trip.fogCorridorLevel === "SEVERE"
+                    ? "border-amber-300/80 bg-amber-50 text-amber-800"
+                    : trip.fogCorridorLevel === "MODERATE"
+                      ? "border-slate-200 bg-slate-100 text-slate-700"
+                      : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                }`}
+              >
                 <CloudFog className="h-3 w-3" />
-                {trip.fogSeverityMultiplier.toFixed(2)}× FOG VOLATILITY
+                {formatFogSeverityLabel(trip.fogCorridorLevel, trip.leg1.toCode)}
+              </span>
+
+              <span className="rounded-full border border-[#F59E0B]/30 bg-[#FFFBEB] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#B45309]">
+                {trip.fogSeverityMultiplier.toFixed(2)}× VOLATILITY
               </span>
             </div>
-            <p className="mt-1 font-mono text-[11px] text-[#5C5C57]">
-              ID: {trip.id} · ALERT: {trip.alertEmail} · ALERTS SENT:{" "}
-              {trip.alertCount}
+            <p className="mt-1 font-mono text-[11px] text-[#475569]">
+              {trip.corridorTag} · {trip.alertEmail} · ALERTS SENT:{" "}
+              <span className="font-semibold text-[#0F172A]">
+                {trip.alertCount}
+              </span>
             </p>
           </div>
 
-          {/* Status Pill + Numeric Risk Score + Effective Buffer */}
+          {/* Right Metrics & Semantic Status Badge */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="border border-[#E2E2DD] bg-[#F7F7F5] px-2.5 py-1 font-mono text-xs">
-              <span className="text-[#5C5C57]">EFF. BUFFER </span>
+            <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-mono text-xs">
+              <span className="text-[#475569]">EFF. BUFFER </span>
               <span
-                className={`font-bold tabular-nums ${
-                  evaluation.effectiveBufferMin < 0
-                    ? "text-[#C81E1E]"
-                    : evaluation.netMarginMin < 20
-                      ? "text-[#C27803]"
-                      : "text-[#0F7A4A]"
-                }`}
+                className="font-bold tabular-nums"
+                style={{ color: style.hex }}
               >
                 {formatSignedMinutes(evaluation.effectiveBufferMin)}
               </span>
             </div>
 
-            <div className="border border-[#E2E2DD] bg-[#F7F7F5] px-2.5 py-1 font-mono text-xs">
-              <span className="text-[#5C5C57]">RISK </span>
-              <span className="font-bold tabular-nums text-[#111111]">
+            <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-mono text-xs">
+              <span className="text-[#475569]">RISK </span>
+              <span className="font-bold tabular-nums text-[#0F172A]">
                 {evaluation.riskScore.toFixed(2)}
               </span>
             </div>
 
             <motion.span
               key={evaluation.status}
-              initial={{ scale: 0.96, opacity: 0.7 }}
+              initial={{ scale: 0.94, opacity: 0.7 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ duration: 0.18 }}
-              className={`border px-2.5 py-1 font-mono text-xs font-bold tracking-wider ${style.badgeBg} ${style.badgeText} ${style.badgeBorder}`}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-xs font-bold tracking-wide ${style.badgeBg} ${style.badgeText} ${style.badgeBorder}`}
             >
+              <StatusIcon status={evaluation.status} />
               {style.label}
             </motion.span>
           </div>
         </div>
 
-        {/* Crisp Horizontal Timeline Grid: Leg 1 -> Transfer Node -> Leg 2 */}
-        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch">
-          {/* LEG 1 */}
-          <div className="border border-[#E2E2DD] bg-[#F7F7F5]/60 p-3.5 lg:col-span-5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Train className="h-3.5 w-3.5 text-[#111111]" />
-                <span className="font-mono text-xs font-bold text-[#111111]">
-                  LEG 1 · {trip.leg1.trainNumber}
-                </span>
-                <span className="text-xs font-medium text-[#111111]">
-                  {trip.leg1.trainName}
-                </span>
-              </div>
-              <span className="border border-[#E2E2DD] bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#5C5C57]">
-                {trip.leg1.platform}
-              </span>
-            </div>
-
-            <div className="mt-3 grid grid-cols-2 gap-3 font-mono">
-              <div>
-                <div className="text-[10px] uppercase text-[#5C5C57]">
-                  DEP {trip.leg1.fromCode}
-                </div>
-                <div className="mt-0.5 text-sm font-bold text-[#111111] tabular-nums">
-                  {formatIstTime(trip.leg1.scheduledDep)}
-                </div>
-                <div className="text-[10px] text-[#5C5C57]">
-                  {formatIstDateTime(trip.leg1.scheduledDep)}
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center gap-1.5 text-[10px] uppercase text-[#5C5C57]">
-                  <span>ARR {trip.leg1.toCode}</span>
-                  {isDelayed && (
-                    <span className="bg-[#C81E1E]/10 px-1 font-bold text-[#C81E1E]">
-                      +{trip.currentDelayMin}m
+        {/* Interactive Horizontal Journey Progress & Transfer Bar */}
+        <div className="mt-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/80 p-3.5">
+          {/* Top Timeline Track: Leg 1 -> Junction Transfer Node -> Leg 2 */}
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:items-center">
+            {/* Leg 1 Segment */}
+            <div className="rounded-lg border border-[#E2E8F0] bg-white p-3 lg:col-span-5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#0B1220] text-white">
+                    <TrainFront className="h-3.5 w-3.5" />
+                  </span>
+                  <div>
+                    <span className="font-mono text-xs font-bold text-[#0F172A]">
+                      {trip.leg1.trainNumber}
+                    </span>{" "}
+                    <span className="text-xs font-semibold text-[#0F172A]">
+                      {trip.leg1.trainName}
                     </span>
-                  )}
+                  </div>
                 </div>
+                <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#475569]">
+                  {trip.leg1.platform}
+                </span>
+              </div>
 
-                <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
-                  {isDelayed ? (
-                    <>
-                      <span className="text-xs text-[#C81E1E] line-through tabular-nums">
+              <div className="mt-2.5 grid grid-cols-2 gap-3 font-mono">
+                <div>
+                  <div className="text-[10px] uppercase text-[#475569]">
+                    DEP {trip.leg1.fromCode}
+                  </div>
+                  <div className="text-sm font-bold tabular-nums text-[#0F172A]">
+                    {formatIstTime(trip.leg1.scheduledDep)}
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    {formatIstDateTime(trip.leg1.scheduledDep)}
+                  </div>
+                </div>
+                <div>
+                  <div className="flex items-center gap-1.5 text-[10px] uppercase text-[#475569]">
+                    <span>ARR {trip.leg1.toCode}</span>
+                    {isDelayed && (
+                      <span
+                        className={`rounded px-1 font-bold ${
+                          evaluation.status === "MISS_LIKELY"
+                            ? "bg-[#FEF2F2] text-[#DC2626]"
+                            : "bg-[#FFFBEB] text-[#D97706]"
+                        }`}
+                      >
+                        +{trip.currentDelayMin}m
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    {isDelayed ? (
+                      <>
+                        <span className="text-xs text-[#DC2626] line-through tabular-nums">
+                          {formatIstTime(trip.leg1.scheduledArr)}
+                        </span>
+                        <span className="text-sm font-bold tabular-nums text-[#0F172A]">
+                          {formatIstTime(evaluation.projectedLeg1Arr)}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-sm font-bold tabular-nums text-[#0F172A]">
                         {formatIstTime(trip.leg1.scheduledArr)}
                       </span>
-                      <span className="text-sm font-bold text-[#111111] tabular-nums">
-                        {formatIstTime(evaluation.projectedLeg1Arr)}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-sm font-bold text-[#111111] tabular-nums">
-                      {formatIstTime(trip.leg1.scheduledArr)}
-                    </span>
-                  )}
+                    )}
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    {isDelayed ? "PROJECTED IST" : "ON SCHEDULE"}
+                  </div>
                 </div>
-                <div className="text-[10px] text-[#5C5C57]">
-                  {isDelayed ? "PROJECTED IST" : "ON SCHEDULE"}
+              </div>
+            </div>
+
+            {/* Junction Transfer Node with Pulsing Fog Halo when Delayed */}
+            <div className="flex flex-col items-center justify-center lg:col-span-2">
+              <div className="relative flex items-center justify-center">
+                {isDelayed && (
+                  <span
+                    className={`absolute h-10 w-10 animate-ping rounded-full opacity-25 ${
+                      evaluation.status === "MISS_LIKELY"
+                        ? "bg-[#DC2626]"
+                        : "bg-[#D97706]"
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+                <div
+                  className={`relative flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-xs font-bold shadow-sm ${style.softSurface}`}
+                  style={{ color: style.hex }}
+                >
+                  {isDelayed && <CloudFog className="h-3.5 w-3.5" />}
+                  <span>{trip.leg1.toCode}</span>
+                </div>
+              </div>
+
+              <div className="mt-2 text-center font-mono text-[10px] text-[#475569]">
+                <div>XFER {trip.stationTransferMin}m · PERS {trip.personalBufferMin}m</div>
+                <div
+                  className="mt-0.5 font-bold"
+                  style={{ color: style.hex }}
+                >
+                  NET MARGIN {formatSignedMinutes(evaluation.netMarginMin)}
+                </div>
+              </div>
+            </div>
+
+            {/* Leg 2 Segment */}
+            <div className="rounded-lg border border-[#E2E8F0] bg-white p-3 lg:col-span-5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-md border border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A]">
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </span>
+                  <div>
+                    <span className="font-mono text-xs font-bold text-[#0F172A]">
+                      {trip.leg2.trainNumber}
+                    </span>{" "}
+                    <span className="text-xs font-semibold text-[#0F172A]">
+                      {trip.leg2.trainName}
+                    </span>
+                  </div>
+                </div>
+                <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#475569]">
+                  {trip.leg2.platform}
+                </span>
+              </div>
+
+              <div className="mt-2.5 grid grid-cols-2 gap-3 font-mono">
+                <div>
+                  <div className="text-[10px] uppercase text-[#475569]">
+                    DEP {trip.leg2.fromCode}
+                  </div>
+                  <div className="text-sm font-bold tabular-nums text-[#0F172A]">
+                    {formatIstTime(trip.leg2.scheduledDep)}
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    {formatIstDateTime(trip.leg2.scheduledDep)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-[#475569]">
+                    ARR {trip.leg2.toCode}
+                  </div>
+                  <div className="text-sm font-bold tabular-nums text-[#0F172A]">
+                    {formatIstTime(trip.leg2.scheduledArr)}
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    {formatIstDateTime(trip.leg2.scheduledArr)}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* TRANSFER STATION NODE */}
-          <div className="flex flex-col justify-between border border-[#E2E2DD] bg-white p-3.5 lg:col-span-2">
-            <div className="flex items-center justify-between font-mono text-[10px] uppercase text-[#5C5C57]">
-              <span>TRANSFER</span>
-              <span className="font-bold text-[#111111]">
-                {trip.leg1.toCode}
+          {/* Shaded Buffer Gap Bar — 2-Second Risk Visual */}
+          <div className="mt-3 border-t border-slate-200/80 pt-2.5">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[#475569]">
+              <span>
+                TRANSFER WINDOW ({evaluation.scheduledGapMin}m SCHEDULED GAP)
+              </span>
+              <span style={{ color: style.hex }} className="font-bold">
+                {evaluation.status === "MISS_LIKELY"
+                  ? `DEFICIT ${Math.abs(evaluation.netMarginMin)}m BELOW SAFE THRESHOLD`
+                  : evaluation.status === "WATCH"
+                    ? `TIGHT BUFFER: +${evaluation.netMarginMin}m MARGIN`
+                    : `HEALTHY BUFFER: +${evaluation.netMarginMin}m MARGIN`}
               </span>
             </div>
-
-            <div className="my-2">
-              <div className="flex items-center justify-between font-mono text-[11px]">
-                <span className="text-[#5C5C57]">NET MARGIN</span>
-                <span
-                  className={`font-bold tabular-nums ${
-                    evaluation.netMarginMin < 0
-                      ? "text-[#C81E1E]"
-                      : evaluation.netMarginMin < 20
-                        ? "text-[#C27803]"
-                        : "text-[#0F7A4A]"
-                  }`}
-                >
-                  {formatSignedMinutes(evaluation.netMarginMin)}
-                </span>
-              </div>
-              <div className="mt-1.5 h-1.5 w-full bg-[#E2E2DD]">
+            <div className="flex h-2.5 w-full overflow-hidden rounded-full border border-[#E2E8F0] bg-slate-100">
+              {delayConsumedPct > 0 && (
+                <div
+                  className="h-full bg-[#DC2626]/80 transition-all duration-300"
+                  style={{ width: `${delayConsumedPct}%` }}
+                  title={`Fog delay consumed: ${trip.currentDelayMin}m`}
+                />
+              )}
+              {transferPct > 0 && (
+                <div
+                  className="h-full bg-slate-400/70 transition-all duration-300"
+                  style={{ width: `${transferPct}%` }}
+                  title={`Station transfer allowance: ${trip.stationTransferMin}m`}
+                />
+              )}
+              {remainingMarginPct > 0 && (
                 <div
                   className="h-full transition-all duration-300"
                   style={{
-                    width: `${bufferHealthPct}%`,
+                    width: `${remainingMarginPct}%`,
                     backgroundColor: style.hex,
                   }}
+                  title={`Remaining effective buffer: ${evaluation.effectiveBufferMin}m`}
                 />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between font-mono text-[10px] text-[#5C5C57]">
-              <span>XFER {trip.stationTransferMin}m</span>
-              <span>PERS {trip.personalBufferMin}m</span>
-            </div>
-          </div>
-
-          {/* LEG 2 */}
-          <div className="border border-[#E2E2DD] bg-[#F7F7F5]/60 p-3.5 lg:col-span-5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ArrowRight className="h-3.5 w-3.5 text-[#111111]" />
-                <span className="font-mono text-xs font-bold text-[#111111]">
-                  LEG 2 · {trip.leg2.trainNumber}
-                </span>
-                <span className="text-xs font-medium text-[#111111]">
-                  {trip.leg2.trainName}
-                </span>
-              </div>
-              <span className="border border-[#E2E2DD] bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#5C5C57]">
-                {trip.leg2.platform}
-              </span>
-            </div>
-
-            <div className="mt-3 grid grid-cols-2 gap-3 font-mono">
-              <div>
-                <div className="text-[10px] uppercase text-[#5C5C57]">
-                  DEP {trip.leg2.fromCode}
-                </div>
-                <div className="mt-0.5 text-sm font-bold text-[#111111] tabular-nums">
-                  {formatIstTime(trip.leg2.scheduledDep)}
-                </div>
-                <div className="text-[10px] text-[#5C5C57]">
-                  {formatIstDateTime(trip.leg2.scheduledDep)}
-                </div>
-              </div>
-
-              <div>
-                <div className="text-[10px] uppercase text-[#5C5C57]">
-                  ARR {trip.leg2.toCode}
-                </div>
-                <div className="mt-0.5 text-sm font-bold text-[#111111] tabular-nums">
-                  {formatIstTime(trip.leg2.scheduledArr)}
-                </div>
-                <div className="text-[10px] text-[#5C5C57]">
-                  {formatIstDateTime(trip.leg2.scheduledArr)}
-                </div>
-              </div>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Simulation Controls & Formula Inspection Row */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E2DD] pt-3">
+        {/* Tactile Simulation Controls & Formula Audit Button */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#5C5C57]">
+            <span className="mr-1 inline-flex items-center gap-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#475569]">
+              <Zap className="h-3 w-3 text-[#F59E0B]" />
               Simulate Fog Delay:
             </span>
             {[15, 45, 90].map((delta) => (
@@ -275,16 +364,24 @@ export function TripCard({
                 type="button"
                 disabled={isSimulating}
                 onClick={() => onSimulate(trip.id, { deltaMin: delta })}
-                className="border border-[#E2E2DD] bg-[#F7F7F5] px-2.5 py-1 font-mono text-xs font-semibold text-[#111111] transition-colors hover:border-[#111111] hover:bg-white disabled:opacity-50"
+                className={`rounded-lg border px-2.5 py-1 font-mono text-xs font-semibold shadow-sm transition-all active:scale-[0.96] disabled:opacity-50 ${
+                  delta === 90
+                    ? "border-[#FECACA] bg-[#FEF2F2] text-[#DC2626] hover:border-[#DC2626] hover:bg-[#FEE2E2]"
+                    : delta === 45
+                      ? "border-[#FDE68A] bg-[#FFFBEB] text-[#D97706] hover:border-[#D97706] hover:bg-[#FEF3C7]"
+                      : "border-[#E2E8F0] bg-white text-[#0F172A] hover:border-slate-400 hover:bg-slate-50"
+                }`}
               >
                 +{delta}m{delta === 90 ? " Fog Delay" : ""}
               </button>
             ))}
             <button
               type="button"
-              disabled={isSimulating || trip.currentDelayMin === trip.baselineDelayMin}
+              disabled={
+                isSimulating || trip.currentDelayMin === trip.baselineDelayMin
+              }
               onClick={() => onSimulate(trip.id, { reset: true })}
-              className="inline-flex items-center gap-1 border border-[#E2E2DD] bg-white px-2.5 py-1 font-mono text-xs text-[#5C5C57] transition-colors hover:border-[#111111] hover:text-[#111111] disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1 font-mono text-xs font-medium text-[#475569] transition-all hover:border-slate-400 hover:text-[#0F172A] active:scale-[0.96] disabled:opacity-40"
             >
               <RotateCcw className="h-3 w-3" />
               Reset
@@ -294,14 +391,14 @@ export function TripCard({
           <button
             type="button"
             onClick={() => onInspect(trip)}
-            className="inline-flex items-center gap-1.5 border border-[#E2E2DD] bg-white px-3 py-1 font-mono text-xs font-medium text-[#111111] transition-colors hover:border-[#111111]"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1 font-mono text-xs font-semibold text-[#0F172A] shadow-sm transition-all hover:border-[#4F46E5] hover:text-[#4F46E5] active:scale-[0.98]"
           >
             <Calculator className="h-3.5 w-3.5" />
-            Formula & Event Audit
+            Formula &amp; Event Audit
           </button>
         </div>
 
-        {/* Automatic Fallback Train Panel when MISS_LIKELY */}
+        {/* Automatic Electric-Indigo Fallback Panel when MISS_LIKELY */}
         <AnimatePresence initial={false}>
           {evaluation.status === "MISS_LIKELY" && (
             <motion.div
@@ -309,7 +406,7 @@ export function TripCard({
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
               exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.2 }}
+              transition={{ duration: 0.22 }}
               className="overflow-hidden"
             >
               <FallbackPanel

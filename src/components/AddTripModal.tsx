@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { Plus, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { CreateTripInput } from "@/lib/types";
 
 interface AddTripModalProps {
@@ -47,6 +47,15 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
@@ -87,52 +96,52 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
     <AnimatePresence>
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#111111]/40 p-4 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/50 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
           aria-label="Monitor new connecting train corridor"
         >
           <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
-            transition={{ duration: 0.16 }}
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto border border-[#E2E2DD] bg-[#FFFFFF] shadow-2xl"
+            initial={{ opacity: 0, scale: 0.98, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.98, y: 8 }}
+            transition={{ duration: 0.18 }}
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-[#E2E2DD] px-5 py-4">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] bg-[#0B1220] px-5 py-4 text-white">
               <div>
-                <div className="font-mono text-[11px] uppercase tracking-wider text-[#5C5C57]">
+                <div className="font-mono text-[11px] uppercase tracking-wider text-slate-300">
                   POST /API/TRIPS · PERSIST TO CORRIDOR MONITOR
                 </div>
-                <h2 className="mt-0.5 text-base font-bold text-[#111111]">
+                <h2 className="mt-0.5 text-base font-bold text-white">
                   Add Connecting Train Corridor
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                className="border border-[#E2E2DD] p-1.5 text-[#5C5C57] hover:border-[#111111] hover:text-[#111111]"
+                className="rounded-lg border border-white/15 bg-white/10 p-1.5 text-slate-200 hover:bg-white/20 hover:text-white"
                 aria-label="Close modal"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-5 p-5 text-xs">
+            <form onSubmit={handleSubmit} className="space-y-4 p-5 text-xs">
               {error && (
-                <div className="border border-[#C81E1E] bg-[#C81E1E]/10 px-3 py-2 font-mono text-xs text-[#C81E1E]">
+                <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 font-mono text-xs text-[#DC2626]">
                   {error}
                 </div>
               )}
 
               {/* Leg 1 */}
-              <div className="border border-[#E2E2DD] bg-[#F7F7F5] p-3.5">
-                <div className="mb-3 font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111]">
+              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                <div className="mb-3 font-mono text-[11px] font-bold uppercase tracking-wider text-[#0F172A]">
                   Leg 1 — Incoming Train
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <label className="block">
-                    <span className="font-mono text-[10px] uppercase text-[#5C5C57]">
+                    <span className="font-mono text-[10px] uppercase text-[#475569]">
                       Train Number
                     </span>
                     <input
@@ -141,11 +150,11 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                       onChange={(e) =>
                         setForm({ ...form, leg1TrainNumber: e.target.value })
                       }
-                      className="mt-1 w-full border border-[#E2E2DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#111111]"
+                      className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
                     />
                   </label>
                   <label className="block sm:col-span-2">
-                    <span className="font-mono text-[10px] uppercase text-[#5C5C57]">
+                    <span className="font-mono text-[10px] uppercase text-[#475569]">
                       Train Name
                     </span>
                     <input
@@ -154,11 +163,11 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                       onChange={(e) =>
                         setForm({ ...form, leg1TrainName: e.target.value })
                       }
-                      className="mt-1 w-full border border-[#E2E2DD] bg-white px-2.5 py-1.5 text-xs text-[#111111]"
+                      className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
                     />
                   </label>
                   <label className="block">
-                    <span className="font-mono text-[10px] uppercase text-[#5C5C57]">
+                    <span className="font-mono text-[10px] uppercase text-[#475569]">
                       Origin Code
                     </span>
                     <input
@@ -170,11 +179,11 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                           fromCode: e.target.value.toUpperCase(),
                         })
                       }
-                      className="mt-1 w-full border border-[#E2E2DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#111111]"
+                      className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
                     />
                   </label>
                   <label className="block">
-                    <span className="font-mono text-[10px] uppercase text-[#5C5C57]">
+                    <span className="font-mono text-[10px] uppercase text-[#475569]">
                       Transfer Station Code
                     </span>
                     <input
@@ -186,11 +195,11 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                           transferCode: e.target.value.toUpperCase(),
                         })
                       }
-                      className="mt-1 w-full border border-[#E2E2DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#111111]"
+                      className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
                     />
                   </label>
                   <label className="block">
-                    <span className="font-mono text-[10px] uppercase text-[#5C5C57]">
+                    <span className="font-mono text-[10px] uppercase text-[#475569]">
                       Scheduled Arr (IST)
                     </span>
                     <input
@@ -200,20 +209,20 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                       onChange={(e) =>
                         setForm({ ...form, leg1ArrLocal: e.target.value })
                       }
-                      className="mt-1 w-full border border-[#E2E2DD] bg-white px-2 py-1.5 font-mono text-xs text-[#111111]"
+                      className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 font-mono text-xs text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
                     />
                   </label>
                 </div>
               </div>
 
               {/* Leg 2 */}
-              <div className="border border-[#E2E2DD] bg-[#F7F7F5] p-3.5">
-                <div className="mb-3 font-mono text-[11px] font-bold uppercase tracking-wider text-[#111111]">
+              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                <div className="mb-3 font-mono text-[11px] font-bold uppercase tracking-wider text-[#0F172A]">
                   Leg 2 — Connecting Train
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <label className="block">
-                    <span className="font-mono text-[10px] uppercase text-[#5C5C57]">
+                    <span className="font-mono text-[10px] uppercase text-[#475569]">
                       Train Number
                     </span>
                     <input
@@ -222,11 +231,11 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                       onChange={(e) =>
                         setForm({ ...form, leg2TrainNumber: e.target.value })
                       }
-                      className="mt-1 w-full border border-[#E2E2DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#111111]"
+                      className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
                     />
                   </label>
                   <label className="block sm:col-span-2">
-                    <span className="font-mono text-[10px] uppercase text-[#5C5C57]">
+                    <span className="font-mono text-[10px] uppercase text-[#475569]">
                       Train Name
                     </span>
                     <input
@@ -235,11 +244,11 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                       onChange={(e) =>
                         setForm({ ...form, leg2TrainName: e.target.value })
                       }
-                      className="mt-1 w-full border border-[#E2E2DD] bg-white px-2.5 py-1.5 text-xs text-[#111111]"
+                      className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
                     />
                   </label>
                   <label className="block">
-                    <span className="font-mono text-[10px] uppercase text-[#5C5C57]">
+                    <span className="font-mono text-[10px] uppercase text-[#475569]">
                       Destination Code
                     </span>
                     <input
@@ -251,11 +260,11 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                           toCode: e.target.value.toUpperCase(),
                         })
                       }
-                      className="mt-1 w-full border border-[#E2E2DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#111111]"
+                      className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
                     />
                   </label>
                   <label className="block">
-                    <span className="font-mono text-[10px] uppercase text-[#5C5C57]">
+                    <span className="font-mono text-[10px] uppercase text-[#475569]">
                       Scheduled Dep (IST)
                     </span>
                     <input
@@ -265,11 +274,11 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                       onChange={(e) =>
                         setForm({ ...form, leg2DepLocal: e.target.value })
                       }
-                      className="mt-1 w-full border border-[#E2E2DD] bg-white px-2 py-1.5 font-mono text-xs text-[#111111]"
+                      className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 font-mono text-xs text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
                     />
                   </label>
                   <label className="block">
-                    <span className="font-mono text-[10px] uppercase text-[#5C5C57]">
+                    <span className="font-mono text-[10px] uppercase text-[#475569]">
                       Scheduled Arr (IST)
                     </span>
                     <input
@@ -279,16 +288,16 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                       onChange={(e) =>
                         setForm({ ...form, leg2ArrLocal: e.target.value })
                       }
-                      className="mt-1 w-full border border-[#E2E2DD] bg-white px-2 py-1.5 font-mono text-xs text-[#111111]"
+                      className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 font-mono text-xs text-[#0F172A] focus:border-[#4F46E5] focus:outline-none"
                     />
                   </label>
                 </div>
               </div>
 
               {/* Buffers & Alerting */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <label className="block">
-                  <span className="font-mono text-[10px] uppercase text-[#5C5C57]">
+                  <span className="font-mono text-[10px] uppercase text-[#475569]">
                     Transfer (min)
                   </span>
                   <input
@@ -302,12 +311,12 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                         stationTransferMin: Number(e.target.value),
                       })
                     }
-                    className="mt-1 w-full border border-[#E2E2DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#111111]"
+                    className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F172A]"
                   />
                 </label>
 
                 <label className="block">
-                  <span className="font-mono text-[10px] uppercase text-[#5C5C57]">
+                  <span className="font-mono text-[10px] uppercase text-[#475569]">
                     Personal Buffer (m)
                   </span>
                   <input
@@ -321,12 +330,12 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                         personalBufferMin: Number(e.target.value),
                       })
                     }
-                    className="mt-1 w-full border border-[#E2E2DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#111111]"
+                    className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F172A]"
                   />
                 </label>
 
                 <label className="block">
-                  <span className="font-mono text-[10px] uppercase text-[#5C5C57]">
+                  <span className="font-mono text-[10px] uppercase text-[#475569]">
                     Fog Severity
                   </span>
                   <select
@@ -340,7 +349,7 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                           | "SEVERE",
                       })
                     }
-                    className="mt-1 w-full border border-[#E2E2DD] bg-white px-2 py-1.5 font-mono text-xs text-[#111111]"
+                    className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2 py-1.5 font-mono text-xs text-[#0F172A]"
                   >
                     <option value="LOW">LOW (1.00×)</option>
                     <option value="MODERATE">MODERATE (1.12×)</option>
@@ -349,7 +358,7 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                 </label>
 
                 <label className="block">
-                  <span className="font-mono text-[10px] uppercase text-[#5C5C57]">
+                  <span className="font-mono text-[10px] uppercase text-[#475569]">
                     Initial Delay (m)
                   </span>
                   <input
@@ -363,13 +372,13 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                         initialDelayMin: Number(e.target.value),
                       })
                     }
-                    className="mt-1 w-full border border-[#E2E2DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#111111]"
+                    className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F172A]"
                   />
                 </label>
               </div>
 
               <label className="block">
-                <span className="font-mono text-[10px] uppercase text-[#5C5C57]">
+                <span className="font-mono text-[10px] uppercase text-[#475569]">
                   SNS Alert Recipient Email
                 </span>
                 <input
@@ -379,22 +388,22 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                   onChange={(e) =>
                     setForm({ ...form, alertEmail: e.target.value })
                   }
-                  className="mt-1 w-full border border-[#E2E2DD] bg-white px-2.5 py-1.5 font-mono text-xs text-[#111111]"
+                  className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F172A]"
                 />
               </label>
 
-              <div className="flex items-center justify-end gap-2 border-t border-[#E2E2DD] pt-4">
+              <div className="flex items-center justify-end gap-2 border-t border-[#E2E8F0] pt-4">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="border border-[#E2E2DD] bg-white px-3.5 py-1.5 font-mono text-xs text-[#5C5C57] hover:border-[#111111] hover:text-[#111111]"
+                  className="rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-1.5 font-mono text-xs text-[#475569] hover:border-slate-400 hover:text-[#0F172A]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-1.5 border border-[#111111] bg-[#111111] px-4 py-1.5 font-mono text-xs font-semibold text-white hover:bg-[#2B2B2B] disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#4F46E5] px-4 py-1.5 font-mono text-xs font-semibold text-white shadow-sm hover:bg-[#4338CA] disabled:opacity-50"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   {submitting ? "Persisting..." : "Monitor Corridor"}

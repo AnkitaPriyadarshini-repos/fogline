@@ -574,3 +574,159 @@ export async function simulateTripDelay(params: {
     mode: "SIMULATION FALLBACK",
   };
 }
+
+export async function pollAllViaEventBridge(): Promise<{
+  snapshot: StoreSnapshot;
+  polledCount: number;
+  suppressedCount: number;
+}> {
+  const aws = resolveAwsConfig();
+  const mem = getMemoryStore();
+  const nowIso = new Date().toISOString();
+
+  function applyPollAudit(
+    trip: TripRecord,
+    transport: "AWS SNS" | "SIMULATION SNS"
+  ): { updated: TripRecord; suppressedAlert: AlertDispatchRecord | null } {
+    const evaluation = evaluateTripRisk(trip, trip.currentDelayMin);
+    const decision = evaluateAlertDeduplication({
+      tripId: trip.id,
+      previousStatus: trip.evaluation.status,
+      nextStatus: evaluation.status,
+      currentDelayMin: trip.currentDelayMin,
+      lastAlertDelayMin: trip.lastAlertDelayMin,
+      lastAlertAt: trip.lastAlertAt,
+    });
+
+    const events: AuditEvent[] = [
+      {
+        id: `evt-eb-poll-${trip.id}-${Date.now()}`,
+        timestamp: nowIso,
+        source: "EventBridge",
+        action: "Manual 5m Fog Scan",
+        detail: `Re-evaluated ${trip.leg1.trainNumber} → ${trip.leg2.trainNumber} (+${trip.currentDelayMin}m delay, netMargin=${evaluation.netMarginMin}m)`,
+        status: evaluation.status === "MISS_LIKELY" ? "ALERT" : "OK",
+      },
+    ];
+
+    let suppressedAlert: AlertDispatchRecord | null = null;
+    if (evaluation.status === "MISS_LIKELY" && !decision.shouldAlert) {
+      suppressedAlert = buildSnsAlertPayload({
+        trip,
+        evaluation,
+        decision,
+        previousStatus: trip.evaluation.status,
+        transport,
+        nowIso,
+      });
+      events.unshift({
+        id: `evt-sns-dedup-${trip.id}-${Date.now() + 1}`,
+        timestamp: nowIso,
+        source: "SNS",
+        action: "Poll Alert Deduplicated",
+        detail: decision.reason,
+        status: "SUPPRESSED",
+      });
+    }
+
+    return {
+      updated: {
+        ...trip,
+        evaluation,
+        auditTrail: [...events, ...trip.auditTrail].slice(0, 12),
+        updatedAt: nowIso,
+      },
+      suppressedAlert,
+    };
+  }
+
+  let suppressedCount = 0;
+
+  if (aws.tableName && hasUsableAwsCredentials()) {
+    try {
+      if (aws.lambdaName) {
+        const lambda = new LambdaClient({ region: aws.region });
+        await lambda.send(
+          new InvokeCommand({
+            FunctionName: aws.lambdaName,
+            InvocationType: "RequestResponse",
+            Payload: Buffer.from(
+              JSON.stringify({
+                source: "aws.events",
+                "detail-type": "Scheduled Event",
+                detail: { trigger: "manual-console-poll" },
+              })
+            ),
+          })
+        );
+      }
+
+      const client = createDocClient(aws.region);
+      const scan = await client.send(
+        new ScanCommand({ TableName: aws.tableName })
+      );
+      const items = (scan.Items ?? []) as TripRecord[];
+      const updatedItems: TripRecord[] = [];
+
+      for (const item of items) {
+        const { updated, suppressedAlert } = applyPollAudit(item, "AWS SNS");
+        await client.send(
+          new PutCommand({ TableName: aws.tableName, Item: updated })
+        );
+        updatedItems.push(updated);
+        if (suppressedAlert) {
+          suppressedCount += 1;
+          mem.alertLog = [suppressedAlert, ...mem.alertLog].slice(0, 25);
+        }
+      }
+
+      mem.trips = updatedItems;
+      mem.lastPolledAt = nowIso;
+
+      return {
+        snapshot: {
+          mode: "AWS LIVE",
+          region: aws.region,
+          trips: sortTripsByPriority(updatedItems),
+          alertLog: mem.alertLog,
+          lastPolledAt: nowIso,
+        },
+        polledCount: updatedItems.length,
+        suppressedCount,
+      };
+    } catch (error) {
+      console.warn(
+        "[fogline/store] AWS EventBridge poll fallback to simulation:",
+        error instanceof Error ? error.message : String(error)
+      );
+    }
+  }
+
+  const updatedTrips: TripRecord[] = [];
+  for (const trip of mem.trips) {
+    const { updated, suppressedAlert } = applyPollAudit(
+      trip,
+      "SIMULATION SNS"
+    );
+    updatedTrips.push(updated);
+    if (suppressedAlert) {
+      suppressedCount += 1;
+      mem.alertLog = [suppressedAlert, ...mem.alertLog].slice(0, 25);
+    }
+  }
+
+  mem.trips = updatedTrips;
+  mem.lastPolledAt = nowIso;
+
+  return {
+    snapshot: {
+      mode: "SIMULATION FALLBACK",
+      region: aws.region,
+      trips: sortTripsByPriority(updatedTrips),
+      alertLog: mem.alertLog,
+      lastPolledAt: nowIso,
+    },
+    polledCount: updatedTrips.length,
+    suppressedCount,
+  };
+}
