@@ -1,0 +1,125 @@
+export type RiskStatus = "SAFE" | "WATCH" | "MISS_LIKELY";
+
+export type BackendMode = "AWS LIVE" | "SIMULATION FALLBACK";
+
+export interface TrainLeg {
+  trainNumber: string;
+  trainName: string;
+  fromCode: string;
+  fromName: string;
+  toCode: string;
+  toName: string;
+  scheduledDep: string; // ISO-8601 timestamp with +05:30
+  scheduledArr: string; // ISO-8601 timestamp with +05:30
+  platform: string;
+}
+
+export interface FallbackTrain {
+  trainNumber: string;
+  trainName: string;
+  fromCode: string;
+  toCode: string;
+  scheduledDep: string;
+  scheduledArr: string;
+  platform: string;
+  seatClassSummary: string;
+}
+
+export interface SelectedFallback extends FallbackTrain {
+  connectionMarginMin: number;
+  arrivalAfterTransferMin: number;
+}
+
+export interface AlertDispatchRecord {
+  id: string;
+  tripId: string;
+  corridorLabel: string;
+  recipientEmail: string;
+  deduplicationKey: string;
+  dispatchedAt: string;
+  delayMinAtAlert: number;
+  previousStatus: RiskStatus;
+  newStatus: RiskStatus;
+  reason: string;
+  subject: string;
+  bodyPreview: string;
+  transport: "AWS SNS" | "SIMULATION SNS";
+  suppressed: boolean;
+}
+
+export interface AuditEvent {
+  id: string;
+  timestamp: string;
+  source: "EventBridge" | "Lambda" | "DynamoDB" | "SNS" | "Simulator";
+  action: string;
+  detail: string;
+  status: "OK" | "ALERT" | "SUPPRESSED";
+}
+
+export interface RiskEvaluation {
+  scheduledGapMin: number;
+  currentDelayMin: number;
+  projectedLeg1Arr: string;
+  effectiveBufferMin: number;
+  personalBufferMin: number;
+  netMarginMin: number;
+  fogSeverityMultiplier: number;
+  baseSigmoidScore: number;
+  riskScore: number;
+  status: RiskStatus;
+  selectedFallback: SelectedFallback | null;
+}
+
+export interface TripRecord {
+  id: string;
+  corridorLabel: string;
+  corridorTag: string;
+  fogCorridorLevel: "LOW" | "MODERATE" | "SEVERE";
+  fogSeverityMultiplier: number;
+  leg1: TrainLeg;
+  leg2: TrainLeg;
+  stationTransferMin: number;
+  personalBufferMin: number;
+  baselineDelayMin: number;
+  currentDelayMin: number;
+  alertEmail: string;
+  lastAlertAt: string | null;
+  lastAlertDelayMin: number | null;
+  alertCount: number;
+  candidateFallbacks: FallbackTrain[];
+  evaluation: RiskEvaluation;
+  auditTrail: AuditEvent[];
+  updatedAt: string;
+}
+
+export interface CreateTripInput {
+  leg1TrainNumber: string;
+  leg1TrainName: string;
+  fromCode: string;
+  fromName: string;
+  transferCode: string;
+  transferName: string;
+  leg1ScheduledDep: string;
+  leg1ScheduledArr: string;
+  leg1Platform?: string;
+  leg2TrainNumber: string;
+  leg2TrainName: string;
+  toCode: string;
+  toName: string;
+  leg2ScheduledDep: string;
+  leg2ScheduledArr: string;
+  leg2Platform?: string;
+  stationTransferMin: number;
+  personalBufferMin: number;
+  initialDelayMin?: number;
+  fogCorridorLevel?: "LOW" | "MODERATE" | "SEVERE";
+  alertEmail: string;
+}
+
+export interface StoreSnapshot {
+  mode: BackendMode;
+  region: string;
+  trips: TripRecord[];
+  alertLog: AlertDispatchRecord[];
+  lastPolledAt: string;
+}
