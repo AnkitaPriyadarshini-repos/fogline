@@ -2,6 +2,10 @@
 
 > **One-line pitch:** Fogline continuously monitors multi-leg Indian Railways winter fog corridors via AWS EventBridge, Lambda, DynamoDB, and SNS—predicting missed connections before passengers reach the junction and auto-selecting the earliest viable fallback train without alert spam.
 
+### Live Demo
+- **Live App (AWS Amplify):** `[ADD_AMPLIFY_URL_AFTER_DEPLOY]`
+- **Demo Video (<3 min):** `[ADD_YOUTUBE_URL_AFTER_RECORDING]`
+
 ![Fogline Command Board Screenshot Placeholder](./docs/screenshot-placeholder.png)
 
 ---
@@ -10,10 +14,15 @@
 
 During December–January dense fog across North and East India (`CNB`, `MB`, `LKO`, `NDLS`, `HWH`), first-leg express trains routinely slip 30–180 minutes. Passengers with connecting journeys discover missed transfers too late at the junction platform.
 
-**Fogline** replaces reactive guesswork with a deterministic, transparent, event-driven railway operations console:
+**Fogline** replaces reactive guesswork with a deterministic, transparent, event-driven 2026 railway intelligence console:
 
-- **Swiss-Grid Railway Operations Console:** High-contrast `#F7F7F5` editorial canvas, `Inter` + `JetBrains Mono` typography, and strict signal-only status accents (`SAFE` `#0F7A4A`, `WATCH` `#C27803`, `MISS_LIKELY` `#C81E1E`).
-- **Pre-Loaded Winter Fog Corridors:** `BBS → HWH → NDLS` (`SAFE`), `HWH → CNB → NDLS` (`WATCH`), and `LKO → MB → DEC` (`MISS_LIKELY` with active fallback).
+- **Midnight Rail Design System (`Inter` + `JetBrains Mono`):**
+  - **Canvas & Surfaces:** Cool slate-ivory `#F4F6F9` canvas with subtle atmospheric fog mist gradient, crisp `#FFFFFF` elevated cards (`#E2E8F0` borders), and a Midnight Rail `#0B1220` hero header with frosted glass telemetry pills.
+  - **Semantic Accents:** Emerald `#059669` (`SAFE`), Warm Amber `#D97706` (`WATCH`), Signal Crimson `#DC2626` (`MISS_LIKELY`), Electric Indigo `#4F46E5` (Fallback/Recovery trains), and AWS Amber `#F59E0B` (telemetry micro-badges).
+- **Interactive Horizontal Journey Progress & Transfer Bar:** Visualizes Leg 1 → Junction Transfer node (with a pulsing fog halo when delayed) → Leg 2, alongside a color-shaded buffer gap bar.
+- **Live Search, Filters & Fog Severity Pills:** Instant search by train number, train name, or station code (`HWH`, `CNB`, `NDLS`), status filter pills, and corridor fog severity pills (`Dense Fog · CNB`, `Moderate Fog · HWH`).
+- **Manual EventBridge Scan (`POST /api/poll`):** One-click **"Check All via EventBridge"** header trigger that evaluates all monitored corridors via `risk-evaluator`, appends live audit events, and suppresses duplicate alerts.
+- **Pre-Loaded Winter Fog Corridors:** `BBS → HWH → NDLS` (`SAFE`), `HWH → CNB → NDLS` (`WATCH`), and `LKO → MB → DEC` (`MISS_LIKELY` with Electric Indigo recovery panel active).
 - **Transparent Risk Math:**
   ```text
   effectiveBufferMin = (leg2ScheduledDep - (leg1ScheduledArr + currentDelayMin)) - stationTransferMin
@@ -28,31 +37,32 @@ During December–January dense fog across North and East India (`CNB`, `MB`, `L
 ## AWS Event-Driven Architecture
 
 ```text
-+--------------------+      HTTPS      +----------------------+
-|  Next.js App       | <-------------> |  Next.js API Routes  |
-|  (AWS Amplify SSR) |                 |  /api/trips          |
-+--------------------+                 |  /api/simulate       |
-                                       +----------+-----------+
-                                                  |
-                                                  v
-+--------------------+     5m Cron     +----------+-----------+     Publish     +-------------------+
-|  Amazon            | --------------> |  AWS Lambda          | --------------> |  Amazon SNS       |
-|  EventBridge       |                 |  risk-evaluator      |   (Deduped)     |  fogline-alerts   |
-+--------------------+                 +----------+-----------+                 +-------------------+
-                                                  |
-                                                  v
-                                       +----------+-----------+
-                                       |  Amazon DynamoDB     |
-                                       |  FoglineTrips        |
-                                       +----------------------+
++--------------------+      HTTPS      +---------------------------+
+|  Next.js App       | <-------------> |  Next.js API Routes       |
+|  (AWS Amplify SSR) |                 |  GET/POST /api/trips      |
++--------------------+                 |  POST     /api/simulate   |
+                                       |  POST     /api/poll       |
+                                       +-------------+-------------+
+                                                     |
+                                                     v
++--------------------+     5m Cron     +-------------+-------------+     Publish     +-------------------+
+|  Amazon            | --------------> |  AWS Lambda               | --------------> |  Amazon SNS       |
+|  EventBridge       |  (or /api/poll) |  risk-evaluator           |   (Deduped)     |  fogline-alerts   |
++--------------------+                 +-------------+-------------+                 +-------------------+
+                                                     |
+                                                     v
+                                       +-------------+-------------+
+                                       |  Amazon DynamoDB          |
+                                       |  FoglineTrips             |
+                                       +---------------------------+
 ```
 
 ```mermaid
 flowchart LR
-    UI["Next.js Console (Amplify)"] --> API["API Routes (/api/trips, /api/simulate)"]
+    UI["Next.js Console (Amplify)"] --> API["API Routes (/api/trips, /api/simulate, /api/poll)"]
     API --> DDB[("DynamoDB: FoglineTrips")]
     EB["EventBridge Rule (rate: 5 minutes)"] --> LAMBDA["Lambda: risk-evaluator"]
-    API -.->|"Live Simulation"| LAMBDA
+    API -.->|"Simulation & Manual Poll"| LAMBDA
     LAMBDA --> DDB
     LAMBDA -->|"Transition to MISS_LIKELY or +30m worsening"| SNS["SNS Topic: fogline-alerts"]
 ```

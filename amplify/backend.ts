@@ -1,5 +1,5 @@
 import { defineBackend } from "@aws-amplify/backend";
-import { Duration, RemovalPolicy } from "aws-cdk-lib";
+import { Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as events from "aws-cdk-lib/aws-events";
 import * as targets from "aws-cdk-lib/aws-events-targets";
@@ -11,6 +11,7 @@ const backend = defineBackend({
 });
 
 const infraStack = backend.createStack("FoglineEventInfra");
+const functionStack = Stack.of(backend.riskEvaluator.resources.lambda);
 
 // 1. DynamoDB Table: FoglineTrips
 const tripsTable = new dynamodb.Table(infraStack, "FoglineTrips", {
@@ -37,13 +38,17 @@ alertsTopic.grantPublish(backend.riskEvaluator.resources.lambda);
 backend.riskEvaluator.addEnvironment("FOGLINE_TRIPS_TABLE", tripsTable.tableName);
 backend.riskEvaluator.addEnvironment("FOGLINE_SNS_TOPIC_ARN", alertsTopic.topicArn);
 
-// 4. EventBridge Scheduled Rule: triggers every 5 minutes
-const fogPollRule = new events.Rule(infraStack, "FoglineFiveMinutePollRule", {
-  ruleName: "fogline-5min-fog-poll",
-  description:
-    "Polls active winter fog corridors and evaluates connecting train risk every 5 minutes",
-  schedule: events.Schedule.rate(Duration.minutes(5)),
-});
+// 4. EventBridge Scheduled Rule in the Lambda's own stack to avoid cross-stack cycles
+const fogPollRule = new events.Rule(
+  functionStack,
+  "FoglineFiveMinutePollRule",
+  {
+    ruleName: "fogline-5min-fog-poll",
+    description:
+      "Polls active winter fog corridors and evaluates connecting train risk every 5 minutes",
+    schedule: events.Schedule.rate(Duration.minutes(5)),
+  }
+);
 
 fogPollRule.addTarget(
   new targets.LambdaFunction(backend.riskEvaluator.resources.lambda)
