@@ -11,7 +11,7 @@
 ---
 
 ## Verify in 60 Seconds
-1. Check `GET /api/health` and `GET /api/trips` to confirm `mode: "AWS LIVE"`, `region: "ap-southeast-2"`, `scenarioAnchoredAt`, live `OPEN-METEO` junction readings (`MB`, `CNB`, `HWH`), and zero leaked secrets/ARNs/emails.
+1. Check `GET /api/health` and `GET /api/trips` to confirm `mode: "AWS LIVE"`, `region: "ap-southeast-2"`, `scenarioAnchoredAt`, `timetableBasis: "approximate"` on every trip, live `OPEN-METEO` junction readings (`MB`, `CNB`, `HWH`), and zero leaked secrets/ARNs/emails/`diagnostics`.
 2. Open the dashboard and click **`+45m`** or **`Replay Fog Surge`** (`AWS Ops`) → inspect the **Execution Trace** strip (`Event ID`, `DynamoDB` write, measured `Lambda` duration, conditional lock status, and real `SNS MessageId`).
 3. Confirm unsigned `POST` requests to `/api/poll`, `/api/simulate`, `/api/reanchor`, and `/api/webhook` fail closed with **`401 Unauthorized`**.
 
@@ -85,16 +85,19 @@ Run the automated read-only + `401` audit script: `bash scripts/verify-live.sh "
 ---
 
 ## Scope & Limitations
-- **Simulated Scenario Telemetry & Approximate Timetables:** Train delays are simulated scenario data (`12305 -> 12033` uses approximate published overnight-to-morning times; `BBS` and `LKO` use fixed `illustrative timetable` replay windows anchored server-side). See [docs/TIMETABLES.md](./docs/TIMETABLES.md).
+- **Separate-Ticket Focus:** Built specifically for broken-journey passengers holding independent Leg 1 and Leg 2 tickets (missed transfers put the second ticket at risk—rebooking or cancellation follows IRCTC rules).
+- **Approximate Timetables & Scenario Clocks:** All 16 seeded and fallback train timings carry `timetableBasis: "approximate"` and are documented in [docs/TIMETABLES.md](./docs/TIMETABLES.md). Seeded delays and `BBS` / `LKO` replay windows are fixed-cycle scenarios anchored server-side (`Scenario fog event at HH:MM IST`), kept visually distinct from `Live now` Open-Meteo weather. Winter fog regularly reschedules or cancels trains; always verify live timings on NTES or the IRCTC app.
+- **Clock Lifecycle Safeguards:** Once Leg 1 arrives at the junction (`Leg 1 arrived; connection window closed`), Fogline stops firing repeat connection alerts; while active (`Leg 1 en route`), projected arrival times stay synchronized across the UI, API, `.ics` export, and SNS email body.
 - **No Public NTES API:** Indian Railways NTES does not expose a public live API; external delay ingestion is modeled as a signed generic webhook (`POST /api/webhook`).
 - **Heuristic Model, Not ML:** Fog risk scoring and `+30m / +60m / +90m` projections use explicit deterministic heuristics; corridor multipliers (`MB 1.30x`, `CNB 1.25x`, `HWH 1.12x`) are assumptions to be calibrated against historical delay data.
+- **Test Hook Safety:** The DLQ test trigger (`forceDlqTest`) is gated solely on `ENABLE_DLQ_TEST=true`, which is unset by default and absent from `amplify/backend.ts` and `amplify.yml`.
 - **Weather Attribution:** Junction visibility and humidity come from [Open-Meteo.com](https://open-meteo.com/) under CC BY 4.0 (non-commercial hackathon use; production requires a commercial plan or IMD/METAR feed).
 - **Region Trade-Off:** The hackathon sandbox runs in `ap-southeast-2` (Sydney) where the Amplify Gen 2 stack was provisioned; production deployment targets `ap-south-1` (Mumbai) for Indian data residency and lower regional latency, using Email / Push / WhatsApp where commercial Indian SMS requires TRAI DLT registration.
 
 ---
 
 ## Tests & Documentation Links
-- **Unit & Route Tests (`npm test`):** **44 / 44 passing** across 10 Vitest suites (`risk-engine` 11, `webhook-auth` 5, `fog-forecast` 5, `store-durability` 5, `fog-weather` 4, `dedupe-lock` 4, `auth-routes` 4, `pnr-parser` 2, `ics-export` 2, `staleness-metric` 2).
+- **Unit & Route Tests (`npm test`):** **49 / 49 passing** across 12 Vitest suites (`risk-engine` 11, `store-durability` 6, `webhook-auth` 5, `fog-forecast` 5, `fog-weather` 4, `dedupe-lock` 4, `auth-routes` 4, `dlq-test-hook` 3, `pnr-parser` 2, `ics-export` 2, `staleness-metric` 2, `trip-view-model` 1).
 - **Detailed Docs:**
   - [Timetables & Verification Sources](./docs/TIMETABLES.md)
   - [Architecture, Scoring Formulas & Cost Math](./docs/ARCHITECTURE-AND-COSTS.md)

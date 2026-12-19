@@ -6,13 +6,13 @@ Fogline is an event-driven winter fog delay engine for multi-leg Indian railway 
 ---
 
 ## Problem
-Winter dense fog across the Indo-Gangetic belt (`CNB`, `LKO`, `MB`, `NDLS`, `HWH`) regularly delays long-distance trains by 45–180+ minutes. Passengers with two-leg journeys find out too late at transfer junctions whether their buffer has collapsed—after realistic same-day connecting options are already gone.
+Winter dense fog across the Indo-Gangetic belt (`CNB`, `LKO`, `MB`, `NDLS`, `HWH`) regularly delays long-distance trains by 45–180+ minutes. Passengers traveling on **separate tickets (broken journeys)**—where Ticket 1 ends at the junction and Ticket 2 is a separate booking—lose their second ticket when a transfer collapses late at the junction, after same-day alternatives are already gone.
 
 ## Solution
-Fogline monitors multi-leg rail corridors continuously:
-1. **Deterministic Connection Risk:** Evaluates `effectiveBufferMin = (leg2ScheduledDep - (leg1ScheduledArr + delayMin)) - stationTransferMin` and `netMarginMin = effectiveBufferMin - personalBufferMin` (`SAFE >= 20`, `WATCH 0..19`, `MISS_LIKELY < 0`).
+Fogline monitors multi-leg separate-ticket rail corridors continuously:
+1. **Deterministic Connection Risk:** Evaluates `effectiveBufferMin = (leg2ScheduledDep - (leg1ScheduledArr + delayMin)) - stationTransferMin` and `netMarginMin = effectiveBufferMin - personalBufferMin` (`SAFE >= 20`, `WATCH 0..19`, `MISS_LIKELY < 0`), pausing alerts once Leg 1 arrives (`Leg 1 arrived; connection window closed`).
 2. **Automatic Fallback Selection:** When `MISS_LIKELY` hits, picks the earliest Leg 2 candidate departing at least `stationTransferMin + 15m` post-arrival (`connectionMarginMin = arrivalAfterTransferMin - stationTransferMin - personalBufferMin`).
-3. **Actionable Traveler Tools:** Provides RFC-5545 `.ics` calendar export, localized alert previews (`English`, `हिन्दी`, `ଓଡ଼ିଆ`), WhatsApp share links, and booking-text parsing (`POST /api/trips/parse-pnr`).
+3. **Actionable Traveler Tools:** Provides RFC-5545 `.ics` calendar export, localized alert previews (`English`, `हिन्दी`, `ଓଡ଼ିଆ`) advising passengers to check IRCTC rules for rebooking/cancellation, WhatsApp share links, and booking-text parsing (`POST /api/trips/parse-pnr`).
 
 ---
 
@@ -28,8 +28,8 @@ Fogline monitors multi-leg rail corridors continuously:
 ---
 
 ## What Is Real vs. Simulated
-- **Real / Live:** AWS Amplify SSR runtime, DynamoDB `FoglineTrips` persistence & conditional locks, Lambda `risk-evaluator` invocations, EventBridge 5m schedule, real Amazon SNS email delivery (`snsMessageId`), SQS DLQ / CloudWatch alarms, and live junction visibility/humidity from Open-Meteo (CC BY 4.0, 5m cache).
-- **Simulated / Illustrative:** Train running delays and fog delay replay (`NTES` has no public API, modeled via signed webhook `POST /api/webhook`); deterministic heuristic delay escalation (`fog-forecast.ts`, not ML); corridor fog multipliers (heuristic assumptions awaiting calibration against historical delay data). `HWH -> CNB -> NDLS` (`12305 -> 12033` + `12419` / `12561` / `12553`) uses overnight-to-morning IRCTC timings, while `BBS` and `LKO` use `illustrative timetable` windows for replay.
+- **Real / Live:** AWS Amplify SSR runtime, DynamoDB `FoglineTrips` persistence & conditional locks, Lambda `risk-evaluator` invocations, EventBridge 5m schedule, real Amazon SNS email delivery (`snsMessageId`), SQS DLQ / CloudWatch alarms, and live junction visibility/humidity labeled **`Live now · Open-Meteo`** (CC BY 4.0, 5m cache).
+- **Simulated / Approximate / Scenario:** Train running delays and fog replay (`NTES` has no public API, modeled via signed webhook `POST /api/webhook`); explicit **`Scenario fog event at HH:MM IST (not now)`** labels separate replay times from live weather; deterministic heuristic delay escalation (`fog-forecast.ts`, not ML); corridor fog multipliers (heuristic assumptions awaiting calibration). All 16 seeded and fallback train timetables carry `timetableBasis: "approximate"` (see [docs/TIMETABLES.md](./TIMETABLES.md)), verified against 49 Vitest unit/route tests.
 
 ---
 

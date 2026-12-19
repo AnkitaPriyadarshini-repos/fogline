@@ -7,18 +7,18 @@
 ## 0:00 – 0:20 · Problem Statement (20s)
 **Visual:** Hold on `https://main.dy3m6l0h1cobn.amplifyapp.com` showing the Midnight Rail header and 3 corridor cards.  
 **Voiceover:**  
-"Every December and January, dense fog across North and East India silently pushes connecting trains hours past schedule. Passengers usually discover a missed junction connection only after arriving late at Kanpur or Moradabad—when every same-day alternative is sold out. **Fogline** is an event-driven AWS monitoring engine that tracks connection margins in real time and alerts passengers with the earliest viable recovery train."
+"Every December and January, dense fog across North and East India silently pushes connecting trains hours past schedule. Passengers traveling on **separate tickets**—broken journeys where Leg 1 ends at the junction and Leg 2 is booked independently—usually discover too late that their second ticket is at risk, when same-day alternatives are gone. **Fogline** is an event-driven AWS monitoring engine that tracks connection margins in real time and alerts passengers with the earliest viable recovery train."
 
 ---
 
-## 0:20 – 0:45 · Dashboard, Weather Attribution & Clock Stability (25s)
+## 0:20 – 0:45 · Separate-Ticket Context, Signal Legend & Approximate Timetables (25s)
 **UI Clicks:**
-- Hover **`Live Weather · Simulated Timetable`** and point to **`Scenario clock anchored at HH:MM IST`** in the top bar.
-- Point out **`LIVE · Open-Meteo`** vs. **`[Scenario]`** / **`illustrative timetable`** pills on the cards, and pause briefly on **`HWH → CNB → NDLS`** (`12305` `14:05 → 04:45` connecting to `12033` `06:00 → 11:20`).
-- Click **`Demo controls`** (`?` pill) to show the 10/hr cap and abuse-friction disclosure.
+- Point to the **`Who is this for`** separate-tickets header note and the **`Signal Legend`** (`LIVE (now)` vs `SCENARIO (placed on timetable)`).
+- Point to **`Journey type: separate tickets`**, **`Timetable: approximate`** (tooltip linking to `docs/TIMETABLES.md`), **`Live now · Open-Meteo`**, and **`Scenario fog event at HH:MM IST (not now)`** on the cards.
+- Pause briefly on **`HWH → CNB → NDLS`** (approximate overnight `12305` `14:05 → 04:45` connecting to morning `12033` `06:00 → 11:20`) and click **`Demo controls`** (`?` pill).
 
 **Voiceover:**  
-"Notice we clearly separate live data from simulated scenario controls: junction visibility and humidity come live from Open-Meteo, while train delays are replayable winter scenarios anchored server-side so reloads never drift the schedule. On the Kanpur corridor, an overnight `12305` Rajdhani arrival at `04:45` feeds the `06:00` `12033` Shatabdi."
+"Notice two things right away: first, Fogline is built for passengers on **separate tickets** who lose unprotected onward bookings. Second, we strictly separate **`Live now`** Open-Meteo junction visibility from each **`Scenario fog event at HH:MM IST (not now)`** and label all timetables **`approximate`**—advising passengers to confirm live running status on NTES or the IRCTC app."
 
 ---
 
@@ -39,7 +39,7 @@
 ## 1:15 – 1:35 · Real SNS Alert Email & Matching Clock Times (20s)
 **Visual:** Switch briefly to your **Gmail inbox** displaying the newly received `[FOGLINE ALERT] BBS → HWH → NDLS` email (or click **`Alerts`** → localized `English / हिन्दी / ଓଡ଼ିଆ` drawer), showing the exact same projected arrival & fallback departure IST times seen on the card and `SNS MessageId`.  
 **Voiceover:**  
-"And here is the real email delivered by Amazon SNS `fogline-alerts`—notice the projected arrival, fallback train departure time, and `SNS MessageId` match the live dashboard 1-to-1."
+"And here is the real email delivered by Amazon SNS `fogline-alerts`—explicitly noting the separate booking, advising to check IRCTC rules and confirm approximate times on NTES, with the exact same projected arrival, fallback train departure, and `SNS MessageId` as the dashboard."
 
 ---
 
