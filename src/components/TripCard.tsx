@@ -18,9 +18,9 @@ import {
 import { useState } from "react";
 import { forecastCorridorFog } from "@/lib/fog-forecast";
 import {
-  formatFogSeverityLabel,
   formatIstDateTime,
   formatIstTime,
+  formatLiveVisibilityCondition,
   formatSignedMinutes,
   STATUS_STYLES,
 } from "@/lib/format";
@@ -97,6 +97,12 @@ export function TripCard({
   const isOpenMeteoLive =
     trip.visibilityMeters === undefined &&
     trip.liveWeather?.source === "OPEN_METEO";
+  const isScenarioActive =
+    trip.currentDelayMin !== trip.baselineDelayMin ||
+    trip.visibilityMeters !== undefined;
+  const liveVisText = trip.liveWeather
+    ? formatLiveVisibilityCondition(trip.liveWeather.visibilityMeters)
+    : formatLiveVisibilityCondition(forecast.visibilityMeters);
 
   const humanVerdict = buildHumanVerdict(trip);
   const marginTooltip = `Transfer buffer (${evaluation.scheduledGapMin}m gap − ${trip.stationTransferMin}m transfer − ${trip.personalBufferMin}m personal) minus projected fog delay (${trip.currentDelayMin}m) = ${formatSignedMinutes(evaluation.netMarginMin)} net margin`;
@@ -167,17 +173,44 @@ export function TripCard({
                 {trip.corridorLabel}
               </h2>
 
+              {/* Distinct Badge 1: Real Live Open-Meteo Weather */}
               <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium ${
-                  trip.fogCorridorLevel === "SEVERE"
-                    ? "border-amber-300/80 bg-amber-50 text-amber-800"
-                    : trip.fogCorridorLevel === "MODERATE"
-                      ? "border-slate-200 bg-slate-100 text-slate-700"
-                      : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                title={
+                  trip.liveWeather?.source === "OPEN_METEO"
+                    ? `Live Open-Meteo conditions at ${trip.liveWeather.stationName}: ${trip.liveWeather.weatherSummary} (${trip.liveWeather.relativeHumidityPct}% RH)`
+                    : "Deterministic fallback visibility (Open-Meteo unavailable)"
+                }
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums ${
+                  trip.liveWeather?.source === "OPEN_METEO"
+                    ? trip.liveWeather.visibilityMeters <= 1000
+                      ? "border-amber-300 bg-amber-50 text-amber-800"
+                      : "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : "border-slate-200 bg-slate-100 text-slate-700"
+                }`}
+              >
+                <Eye className="h-3 w-3" />
+                {trip.liveWeather?.source === "OPEN_METEO"
+                  ? `LIVE · Open-Meteo (${liveVisText})`
+                  : `FALLBACK · Weather (${liveVisText})`}
+              </span>
+
+              {/* Distinct Badge 2: Replayable Fog Scenario */}
+              <span
+                title="Replayable winter fog delay scenario evaluated over live AWS infrastructure"
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums ${
+                  isScenarioActive
+                    ? "border-indigo-300 bg-indigo-50 text-indigo-800"
+                    : "border-slate-200 bg-slate-50 text-slate-700"
                 }`}
               >
                 <CloudFog className="h-3 w-3" />
-                {formatFogSeverityLabel(trip.fogCorridorLevel, trip.leg1.toCode)}
+                {isScenarioActive
+                  ? `SCENARIO · Fog Replay (+${trip.currentDelayMin}m)`
+                  : `SCENARIO · ${
+                      trip.fogCorridorLevel === "SEVERE"
+                        ? "Winter Fog Replay"
+                        : "Fog Baseline"
+                    }`}
               </span>
 
               {isOps && (
@@ -480,8 +513,8 @@ export function TripCard({
                 >
                   <Eye className="h-3 w-3 text-[#4F46E5]" />
                   {isOpenMeteoLive && trip.liveWeather
-                    ? `OPEN-METEO ${trip.liveWeather.stationCode} ${trip.liveWeather.visibilityMeters}m · ${trip.liveWeather.relativeHumidityPct}% RH`
-                    : `IMD VIS ${forecast.visibilityMeters}m`}
+                    ? `LIVE · Open-Meteo ${trip.liveWeather.stationCode} (${liveVisText} · ${trip.liveWeather.relativeHumidityPct}% RH)`
+                    : `SCENARIO · ${forecast.visibilityMeters}m Vis`}
                 </span>
                 <span className="font-semibold text-slate-600">
                   FOG FORECAST:

@@ -44,12 +44,23 @@ export function formatFogSeverityLabel(
 ): string {
   switch (level) {
     case "SEVERE":
-      return `Dense Fog · ${stationCode}`;
+      return `Winter Fog Replay · ${stationCode}`;
     case "MODERATE":
-      return `Moderate Fog · ${stationCode}`;
+      return `Fog Baseline · ${stationCode}`;
     default:
-      return `Clear / Light Mist · ${stationCode}`;
+      return `Nominal · ${stationCode}`;
   }
+}
+
+export function formatLiveVisibilityCondition(visibilityMeters: number): string {
+  const dist =
+    visibilityMeters >= 1000
+      ? `${(visibilityMeters / 1000).toFixed(1)} km`
+      : `${Math.round(visibilityMeters)}m`;
+  if (visibilityMeters <= 500) return `${dist} · Dense Fog`;
+  if (visibilityMeters <= 2000) return `${dist} · Mist/Fog`;
+  if (visibilityMeters <= 5000) return `${dist} · Haze`;
+  return `${dist} · Clear`;
 }
 
 export const STATUS_STYLES: Record<

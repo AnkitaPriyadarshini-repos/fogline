@@ -78,8 +78,8 @@ export function TopBar({
             <span
               title={
                 isAwsLive
-                  ? `Backend: Live AWS (DynamoDB + EventBridge + Lambda + SNS) | Fog Feed: Live Open-Meteo visibility (simulated fallback) | Train Status: Simulated telemetry · Region ${region} · Synced ${syncedAgo}`
-                  : `Simulation Fallback · Fog Feed: Live Open-Meteo visibility (simulated fallback) · Region ${region} · Synced ${syncedAgo}`
+                  ? `Backend: Live AWS (DynamoDB + EventBridge + Lambda + SNS) | LIVE Weather: Open-Meteo.com (CC BY 4.0) | SCENARIO: Replayable fog & train delays · ${region} · Synced ${syncedAgo}`
+                  : `Simulation Fallback · LIVE Weather: Open-Meteo.com (CC BY 4.0) | SCENARIO: Replayable fog & train delays · ${region} · Synced ${syncedAgo}`
               }
               className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
                 isAwsLive

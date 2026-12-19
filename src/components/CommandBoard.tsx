@@ -604,7 +604,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
                   {snapshot.mode} · {snapshot.region}
                 </span>
                 <span>
-                  Backend: Live AWS (DynamoDB + EventBridge + Lambda + SNS) | Fog Feed: Live Open-Meteo (simulated fallback) | Train Status: Simulated telemetry
+                  Backend: Live AWS (DynamoDB + EventBridge + Lambda + SNS) | LIVE Weather: Open-Meteo.com (CC BY 4.0) | SCENARIO: Replayable fog delays
                 </span>
               </div>
 
@@ -901,10 +901,10 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
           )}
         </section>
 
-        {/* Subtle Footer */}
-        {viewMode === "OPS" && (
-          <footer className="mt-8 rounded-xl border border-[#E2E8F0] bg-white/90 px-4 py-3 font-mono text-[11px] text-slate-600 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Footer with AWS Ops Pipeline (Ops view) & Open-Meteo CC BY 4.0 Attribution (All views) */}
+        <footer className="mt-8 space-y-2 rounded-xl border border-[#E2E8F0] bg-white/90 px-4 py-3 font-mono text-[11px] text-slate-600 shadow-sm">
+          {viewMode === "OPS" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
               <span>
                 PIPELINE: AMPLIFY NEXT.JS → API ROUTES → DYNAMODB (FoglineTrips) ←
                 EVENTBRIDGE (rate 5m) → LAMBDA (risk-evaluator) → SNS (fogline-alerts)
@@ -913,8 +913,26 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
                 WINTER HACKS 2026 · REGION {snapshot.region}
               </span>
             </div>
-          </footer>
-        )}
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-600">
+            <span>
+              Weather visibility data by{" "}
+              <a
+                href="https://open-meteo.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#0F172A] underline underline-offset-2"
+              >
+                Open-Meteo.com
+              </a>{" "}
+              (CC BY 4.0 — non-commercial hackathon use; production requires a
+              commercial plan or IMD/METAR feed).
+            </span>
+            <span className="font-semibold text-slate-700">
+              LIVE WEATHER + SCENARIO TRAIN SIMULATION
+            </span>
+          </div>
+        </footer>
       </main>
 
       {/* Live Toast Notification */}

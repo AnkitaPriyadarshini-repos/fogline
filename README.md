@@ -18,10 +18,24 @@ Verify live AWS persistence, NTES webhook ingestion, and IRCTC PNR parsing direc
 # 1. Verify AWS LIVE DynamoDB state & runtime diagnostics
 curl -s https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips
 
-# 2. Fire a live NTES fog webhook (+55m delay, 65m dense fog at HWH)
-curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/ingest/webhook \
+# 2. Fire a live NTES fog webhook (+55m delay, 65m scenario fog at HWH)
+curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/webhook \
   -H "Content-Type: application/json" \
   -d '{"trainNo":"12278","stationCode":"HWH","delayMin":55,"visibilityMeters":65,"source":"NTES"}'
+
+# 2b. Production HMAC-SHA256 verification test (after setting WEBHOOK_SECRET in Amplify Console env vars)
+BODY='{"trainNo":"12278","stationCode":"HWH","delayMin":55,"visibilityMeters":65,"source":"NTES"}'
+# Expect 401 Unauthorized (missing or bad X-Fogline-Signature):
+curl -i -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/webhook \
+  -H "Content-Type: application/json" \
+  -H "X-Fogline-Signature: sha256=invalid" \
+  -d "$BODY"
+# Expect 200 OK (valid X-Fogline-Signature HMAC-SHA256):
+SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" | awk '{print $NF}')
+curl -i -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/webhook \
+  -H "Content-Type: application/json" \
+  -H "X-Fogline-Signature: sha256=$SIG" \
+  -d "$BODY"
 
 # 3. Parse an IRCTC PNR SMS into a structured 2-leg corridor
 curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips/parse-pnr \
@@ -50,13 +64,14 @@ curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips/parse-pnr \
 | **Amazon DynamoDB (`FoglineTrips`)** | `PAY_PER_REQUEST` on-demand reads, state writes & conditional dedupe locks (`approx. 900K` ops) | **approx. \$0.45 – \$0.80** |
 | **Amazon SNS (`fogline-alerts`)** | Deduplicated email alerts (`approx. 2K–5K` publishes @ \$0.00002/email after free tier) | **approx. \$0.00 – \$0.10** |
 | **AWS Amplify SSR (`WEB_COMPUTE`)** | Lightweight Next.js SSR & API route compute (scales with console visits) | **approx. \$0.35 – \$0.45** |
-| **Open-Meteo Fog Visibility API** | Keyless weather feed for `MB`, `CNB`, `HWH` (5-minute in-memory cache) | **\$0.00** |
+| **Open-Meteo Fog Visibility API** | Keyless weather feed for `MB`, `CNB`, `HWH` (5-minute cache; CC BY 4.0 non-commercial use) | **\$0.00** |
 | **Total (1,000 Trips / Month)** | Serverless on-demand scale, zero idle cluster cost | **approx. \$0.85 – \$1.50 / mo** |
 
 - **10,000 Active Winter Corridors (30-Day Fog Season):** \$6–\$14 / month estimated total — DynamoDB `PAY_PER_REQUEST` (approx. 8.6M reads + writes, approx. \$2.50), Lambda `risk-evaluator` (approx. 8,640 batch scans or sharded invocations, approx. \$1.50), EventBridge scheduled rule (\$0.00), SNS email alerts (approx. \$0.50–\$2.00 depending on alert volume), and Amplify SSR compute usage.
 
-#### Telemetry Honesty, Forecast Methodology & Well-Architected Roadmap
-- **Honest Data Boundary:** **Backend:** Live AWS (`Amplify SSR`, `DynamoDB FoglineTrips` with conditional dedupe locks, `EventBridge`, `Lambda risk-evaluator`, `Amazon SNS` with real `MessageId` receipts). **Fog Feed:** Live Open-Meteo junction visibility/RH (`MB`, `CNB`, `HWH`, 5m cache, simulated fallback). **Train Status:** Simulated telemetry via presets & `POST /api/webhook`, with seeded demo schedules anchored relative to today's IST date.
+#### Telemetry Honesty, Forecast Methodology & Attribution
+- **Honest Data Boundary (`LIVE` vs `SCENARIO`):** **Backend:** Live AWS (`Amplify SSR`, `DynamoDB FoglineTrips` with conditional dedupe locks, `EventBridge`, `Lambda risk-evaluator`, `Amazon SNS` with real `MessageId` receipts). **LIVE Weather:** Open-Meteo real-time junction visibility & humidity (`MB`, `CNB`, `HWH`, 5m cache, simulated fallback). **SCENARIO Train Delays:** Replayable fog delay & train telemetry via presets and `POST /api/webhook`, clearly separated from live Open-Meteo conditions on every card.
+- **Open-Meteo Attribution (CC BY 4.0):** Weather visibility data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0 — non-commercial hackathon use; production requires a commercial plan or IMD/METAR feed).
 - **Region & India DLT Compliance:** Hackathon sandbox runs in **`ap-southeast-2` (Sydney)**; Indian production deployment targets **`ap-south-1` (Mumbai)** for data residency and &lt;25ms latency, using Email / Push / WhatsApp where commercial Indian SMS requires **TRAI DLT** registration.
 - **Forecast Methodology (`src/lib/fog-forecast.ts`):** Deterministic heuristic (not black-box ML): `addedDelay = round(visibilitySlipRate * corridorVolatility * escalationFactor)` where visibility bands (`≤75m` = 14m/30m, `≤220m` = 7m/30m, `&gt;220m` = 2m/30m) multiply against corridor Dec–Jan volatility (`MB` 1.30×, `CNB/LKO/NDLS` 1.25×, `HWH` 1.12×) across `1.0×` (`+30m`), `2.1×` (`+60m`), and `3.25×` (`+90m`).
 - **Already Implemented Security & Resilience:**

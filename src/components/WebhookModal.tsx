@@ -257,8 +257,19 @@ export function WebhookModal({
                   Endpoint: <code className="text-slate-200">POST /api/webhook</code>{" "}
                   (alias <code className="text-slate-200">/api/ingest/webhook</code>) ·
                   Enforces <code className="text-slate-200">crypto.timingSafeEqual</code>{" "}
-                  when <code className="text-slate-200">WEBHOOK_SECRET</code> is set;
-                  otherwise logs <code className="text-amber-300">sandbox-open</code>.
+                  when <code className="text-slate-200">WEBHOOK_SECRET</code> is set in
+                  Amplify; otherwise logs <code className="text-amber-300">sandbox-open</code>.
+                </div>
+                <div className="mt-2 space-y-1 border-t border-white/10 pt-2 text-[10px] text-slate-300">
+                  <div className="font-semibold text-white">
+                    Verify 401 vs 200 (when WEBHOOK_SECRET is set):
+                  </div>
+                  <div className="truncate text-rose-300">
+                    # 401 Unauthorized: curl -i -X POST /api/webhook -H &quot;X-Fogline-Signature: bad&quot; -d ...
+                  </div>
+                  <div className="truncate text-emerald-300">
+                    # 200 OK: SIG=$(printf &apos;%s&apos; &quot;$BODY&quot; | openssl dgst -sha256 -hmac &quot;$WEBHOOK_SECRET&quot; | awk &apos;&#123;print $NF&#125;&apos;)
+                  </div>
                 </div>
               </div>
 
