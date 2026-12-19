@@ -164,6 +164,12 @@ describe("store durability: audit-trail eviction, reset semantics, and publish c
       .replace(/\.\d{3}Z$/, "Z");
     expect(ics).toContain(`DTSTART:${expectedDtStart}`);
     expect(ics).toContain("illustrative timetable");
+
+    // Confirm UI view-model builds from the same stored trip times
+    const vm = buildTripCardViewModel(bbs);
+    expect(vm.scenarioTimeLabel).toContain(
+      `Scenario fog event at ${formatIstTime(bbs.leg1.scheduledArr)} IST at ${bbs.leg1.toCode} (+${bbs.currentDelayMin}m, not now)`
+    );
   });
 
   it("reloading snapshot twice does not shift persisted scenarioAnchoredAt or trip times until re-anchored", async () => {
