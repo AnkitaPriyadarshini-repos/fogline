@@ -195,6 +195,9 @@ export interface AlertDecisionInput {
   currentDelayMin: number;
   lastAlertDelayMin: number | null;
   lastAlertAt: string | null;
+  previousProjectedLeg1Arr?: string;
+  projectedLeg1Arr?: string;
+  nowIso?: string;
 }
 
 export interface AlertDecisionResult {
@@ -206,8 +209,8 @@ export interface AlertDecisionResult {
 /**
  * Fail-Safe Alert Deduplication:
  * Only fire an SNS alert when:
- *   1. Transitioning INTO `MISS_LIKELY` (previousStatus !== "MISS_LIKELY" && nextStatus === "MISS_LIKELY"), OR
- *   2. Delay worsens by >= 30 min after the previous alert while in `MISS_LIKELY`.
+ *   1. Leg 1 has NOT already arrived (connection window still open), AND
+ *   2. Transitioning INTO `MISS_LIKELY`, OR delay worsens by >= 30 min after the previous alert.
  * Never spam duplicate alerts on repeated EventBridge polls.
  */
 export function evaluateAlertDeduplication(
@@ -220,10 +223,32 @@ export function evaluateAlertDeduplication(
     currentDelayMin,
     lastAlertDelayMin,
     lastAlertAt,
+    previousProjectedLeg1Arr,
+    projectedLeg1Arr,
+    nowIso,
   } = input;
 
   const bucket = Math.floor(currentDelayMin / 30) * 30;
   const deduplicationKey = `${tripId}:${nextStatus}:d${bucket}`;
+
+  if (nowIso) {
+    const nowMs = Date.parse(nowIso);
+    const prevArrMs = previousProjectedLeg1Arr
+      ? Date.parse(previousProjectedLeg1Arr)
+      : NaN;
+    const projMs = projectedLeg1Arr ? Date.parse(projectedLeg1Arr) : NaN;
+    if (
+      !Number.isNaN(nowMs) &&
+      ((!Number.isNaN(prevArrMs) && nowMs >= prevArrMs) ||
+        (!Number.isNaN(projMs) && nowMs >= projMs))
+    ) {
+      return {
+        shouldAlert: false,
+        deduplicationKey: `${tripId}:LEG1_ARRIVED:d${bucket}`,
+        reason: "Leg 1 arrived; connection window closed — alert suppressed.",
+      };
+    }
+  }
 
   if (nextStatus !== "MISS_LIKELY") {
     return {

@@ -68,6 +68,9 @@ async function processTrip(
     currentDelayMin: nextDelayMin,
     lastAlertDelayMin: trip.lastAlertDelayMin,
     lastAlertAt: trip.lastAlertAt,
+    previousProjectedLeg1Arr: trip.evaluation.projectedLeg1Arr,
+    projectedLeg1Arr: evaluation.projectedLeg1Arr,
+    nowIso,
   });
 
   const newEvents: AuditEvent[] = [

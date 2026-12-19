@@ -632,6 +632,9 @@ function applySimulationToTrip(
     currentDelayMin: nextDelayMin,
     lastAlertDelayMin: trip.lastAlertDelayMin,
     lastAlertAt: trip.lastAlertAt,
+    previousProjectedLeg1Arr: trip.evaluation.projectedLeg1Arr,
+    projectedLeg1Arr: evaluation.projectedLeg1Arr,
+    nowIso,
   });
 
   const newEvents: AuditEvent[] = [
@@ -942,6 +945,8 @@ export async function createTrip(input: CreateTripInput): Promise<{
       currentDelayMin: initialDelayMin,
       lastAlertDelayMin: null,
       lastAlertAt: null,
+      projectedLeg1Arr: evaluation.projectedLeg1Arr,
+      nowIso,
     });
     alertEntry = buildSnsAlertPayload({
       trip,
@@ -1468,6 +1473,8 @@ export async function pollAllViaEventBridge(): Promise<{
       currentDelayMin: trip.currentDelayMin,
       lastAlertDelayMin: trip.lastAlertDelayMin,
       lastAlertAt: trip.lastAlertAt,
+      projectedLeg1Arr: evaluation.projectedLeg1Arr,
+      nowIso,
     });
 
     const events: AuditEvent[] = [
@@ -1790,6 +1797,9 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
       currentDelayMin: nextDelayMin,
       lastAlertDelayMin: target.lastAlertDelayMin,
       lastAlertAt: target.lastAlertAt,
+      previousProjectedLeg1Arr: target.evaluation.projectedLeg1Arr,
+      projectedLeg1Arr: evaluation.projectedLeg1Arr,
+      nowIso,
     });
 
     const visLabel =

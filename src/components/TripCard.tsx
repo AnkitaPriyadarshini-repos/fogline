@@ -16,7 +16,7 @@ import {
   TrainFront,
   Zap,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { forecastCorridorFog } from "@/lib/fog-forecast";
 import { formatEscalationLabel, formatIstDateTime, formatIstTime, formatLiveVisibilityCondition, formatSignedMinutes, STATUS_STYLES } from "@/lib/format";
 import { buildTripCardViewModel } from "@/lib/trip-view-model";
@@ -94,6 +94,16 @@ export function TripCard({
   onShare,
 }: TripCardProps) {
   const [copied, setCopied] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(
+    () => Date.parse(trip.lastEvaluatedAt ?? trip.updatedAt) || 0
+  );
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [trip.lastEvaluatedAt, trip.updatedAt]);
+
   const { evaluation } = trip;
   const style = STATUS_STYLES[evaluation.status];
   const isDelayed = trip.currentDelayMin > 0;
@@ -118,7 +128,7 @@ export function TripCard({
   const liveVisText = trip.liveWeather
     ? formatLiveVisibilityCondition(trip.liveWeather.visibilityMeters)
     : formatLiveVisibilityCondition(forecast.visibilityMeters);
-  const viewModel = buildTripCardViewModel(trip);
+  const viewModel = buildTripCardViewModel(trip, nowMs || undefined);
 
   const humanVerdict = buildHumanVerdict(trip);
   const marginTooltip = `Transfer buffer (${evaluation.scheduledGapMin}m gap − ${trip.stationTransferMin}m transfer − ${trip.personalBufferMin}m personal) minus projected fog delay (${trip.currentDelayMin}m) = ${formatSignedMinutes(evaluation.netMarginMin)} net margin`;
@@ -248,6 +258,19 @@ export function TripCard({
                   }`}
                 >
                   {trip.timetableLabel}
+                </span>
+              )}
+
+              {/* Per-Corridor Leg Phase Chip (En route / Arrived) */}
+              {viewModel.legPhaseLabel && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                    viewModel.isLeg1Arrived
+                      ? "border-amber-300 bg-amber-50 text-amber-800"
+                      : "border-sky-200 bg-sky-50 text-sky-800"
+                  }`}
+                >
+                  {viewModel.legPhaseLabel}
                 </span>
               )}
 

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_SNS_HOURLY_CAP,
   resetMemorySnsCapForTests,
@@ -12,6 +12,7 @@ import {
   reanchorScenarioClock,
   simulateTripDelay,
 } from "../store";
+import { buildTripCardViewModel } from "../trip-view-model";
 
 vi.mock("../fog-weather", () => ({
   fetchAllCorridorJunctionWeather: vi.fn(async () => ({})),
@@ -21,6 +22,10 @@ describe("store durability: audit-trail eviction, reset semantics, and publish c
   beforeEach(() => {
     delete globalThis.__foglineMemoryStore;
     resetMemorySnsCapForTests();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("13+ polls do not evict lastSnsMessageId or break alertCount === alertLog parity", async () => {
@@ -179,5 +184,113 @@ describe("store durability: audit-trail eviction, reset semantics, and publish c
     const reanchored = await reanchorScenarioClock(later);
     expect(reanchored.scenarioAnchoredAt).toBe(later.toISOString());
     expect(reanchored.snapshot.scenarioAnchoredAt).toBe(later.toISOString());
+  });
+
+  it("handles clock rollovers across leg-1 dep, midnight IST, leg-1 arr, and leg-2 dep consistently", async () => {
+    vi.useFakeTimers();
+    // Anchor at 2026-12-19 21:00 IST (before 12229 Dep 22:00 IST, before midnight IST, before 12229 Arr 03:25, before 15014 Dep 04:20)
+    const initialAnchor = new Date("2026-12-19T15:30:00.000Z"); // 21:00 IST Dec 19
+    vi.setSystemTime(initialAnchor);
+    await reanchorScenarioClock(initialAnchor);
+
+    // Step 1: 21:00 IST -> before Leg 1 departure (12229 departs 22:00 IST)
+    // Trigger alert on BBS before departure (12278 departs 08:40 next day) and verify LKO parity
+    const bbsAlertSim = await simulateTripDelay({
+      tripId: "trip-bbs-hwh-ndls",
+      deltaMin: 50,
+    });
+    expect(bbsAlertSim.alertEntry?.suppressed).toBe(false);
+
+    const stepTimes = [
+      new Date("2026-12-19T17:00:00.000Z"), // 22:30 IST: after 12229 Dep (22:00), en route
+      new Date("2026-12-19T18:45:00.000Z"), // 00:15 IST Dec 20: crossed midnight IST!
+      new Date("2026-12-19T23:10:00.000Z"), // 04:40 IST Dec 20: past 12229 projected arrival (04:30 IST) -> connection window closed
+      new Date("2026-12-20T00:45:00.000Z"), // 06:15 IST Dec 20: past 12033 Dep (06:00 IST) -> reanchor advances upcoming leg-2
+    ];
+
+    // Step A: Leg 1 en route (22:30 IST) and Midnight IST (00:15 IST) while keeping initial scenario anchor
+    for (const t of stepTimes.slice(0, 2)) {
+      vi.setSystemTime(t);
+      await pollAllViaEventBridge();
+      const snap = await getStoreSnapshot();
+
+      const lko = snap.trips.find((x) => x.id === "trip-lko-mb-dec")!;
+      const vmLko = buildTripCardViewModel(lko, t.getTime());
+      expect(vmLko.legPhaseLabel).toBe("Leg 1 en route");
+      expect(vmLko.isLeg1Arrived).toBe(false);
+
+      const bbs = snap.trips.find((x) => x.id === "trip-bbs-hwh-ndls")!;
+      expect(Date.parse(bbs.leg2.scheduledDep)).toBeGreaterThan(t.getTime());
+      expect(bbs.lastAlertAt).toBeTruthy(); // dedupe state preserved
+
+      // alertCount === alertLog parity across every trip
+      for (const trip of snap.trips) {
+        expect(
+          snap.alertLog.filter((a) => a.tripId === trip.id).length
+        ).toBe(trip.alertCount);
+      }
+
+      // Projected arrival consistency between API, email body, .ics, and UI view-model
+      const bbsAlert = snap.alertLog.find(
+        (a) => a.tripId === "trip-bbs-hwh-ndls"
+      )!;
+      expect(formatIstTime(bbs.evaluation.projectedLeg1Arr)).toBe(
+        formatIstShort(bbs.evaluation.projectedLeg1Arr)
+      );
+      expect(bbsAlert.bodyPreview).toContain(
+        `Projected Arr (${bbs.leg1.toCode}): ${formatIstTime(bbs.evaluation.projectedLeg1Arr)}`
+      );
+      const ics = buildFallbackIcs({
+        corridorLabel: bbs.corridorLabel,
+        leg1TrainNumber: bbs.leg1.trainNumber,
+        currentDelayMin: bbs.currentDelayMin,
+        stationTransferMin: bbs.stationTransferMin,
+        fallback: bbs.evaluation.selectedFallback!,
+      });
+      const fbDep = bbs.evaluation.selectedFallback!.scheduledDep;
+      expect(ics).toContain(
+        `DTSTART:${new Date(fbDep).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z")}`
+      );
+    }
+
+    // Step B: Crossed LKO Leg 1 projected arrival (04:40 IST > 04:30 IST) -> shows "Leg 1 arrived; connection window closed" and stops alerting
+    const afterArrTime = stepTimes[2];
+    vi.setSystemTime(afterArrTime);
+    const snapAfterArr = await getStoreSnapshot();
+    const lkoArrived = snapAfterArr.trips.find(
+      (x) => x.id === "trip-lko-mb-dec"
+    )!;
+    const vmArrived = buildTripCardViewModel(
+      lkoArrived,
+      afterArrTime.getTime()
+    );
+    expect(vmArrived.legPhaseLabel).toBe(
+      "Leg 1 arrived; connection window closed"
+    );
+    expect(vmArrived.isLeg1Arrived).toBe(true);
+
+    const worseningAfterArrival = await simulateTripDelay({
+      tripId: "trip-lko-mb-dec",
+      deltaMin: 35,
+    });
+    expect(worseningAfterArrival.alertEntry?.suppressed).toBe(true);
+    expect(worseningAfterArrival.alertEntry?.reason).toContain(
+      "Leg 1 arrived; connection window closed"
+    );
+    expect(worseningAfterArrival.trip.alertCount).toBe(1); // no extra alert sent
+
+    // Step C: Crossed Leg 2 departure (06:15 IST > 06:00 IST) -> re-anchoring puts every upcoming leg-2 scheduledDep strictly in the future
+    const afterLeg2Dep = stepTimes[3];
+    vi.setSystemTime(afterLeg2Dep);
+    const reanchored = await reanchorScenarioClock(afterLeg2Dep);
+    for (const trip of reanchored.snapshot.trips) {
+      expect(Date.parse(trip.leg2.scheduledDep)).toBeGreaterThan(
+        afterLeg2Dep.getTime()
+      );
+      expect(
+        reanchored.snapshot.alertLog.filter((a) => a.tripId === trip.id)
+          .length
+      ).toBe(trip.alertCount);
+    }
   });
 });
