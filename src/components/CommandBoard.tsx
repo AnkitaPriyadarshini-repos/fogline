@@ -1115,9 +1115,9 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
               commercial plan or IMD/METAR feed).
             </span>
             <span className="font-medium text-slate-700">
-              HWH → CNB → NDLS anchors on real IRCTC times (12305 14:05→04:45,
-              12033 06:00→11:20); BBS &amp; LKO pair real trains with fixed daily
-              replay windows (global cap: 10 SNS alerts/hr).
+              Timetable basis: approximate (HWH→CNB→NDLS uses approximate overnight
+              12305→12033 published slots; BBS &amp; LKO use fixed illustrative replay
+              windows; confirm on NTES/IRCTC). Global SNS cap: 10 alerts/hr.
             </span>
           </div>
         </footer>

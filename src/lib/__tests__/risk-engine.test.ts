@@ -227,6 +227,10 @@ describe("risk-engine: fallback train picker", () => {
     expect(alertLog[0].bodyPreview).toContain("separate tickets");
     expect(alertLog[0].bodyPreview).toContain("rebooking or cancellation");
     expect(alertLog[0].bodyPreview).toContain("check IRCTC rules");
+    expect(alertLog[0].bodyPreview).toContain(
+      "Times are approximate; confirm on NTES or the IRCTC app."
+    );
+    expect(trips.every((t) => t.timetableBasis === "approximate")).toBe(true);
   });
 
   it("anchors seeded demo dates to real fixed IST timetable cycles", () => {

@@ -149,6 +149,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
       corridorTag: "[Scenario] EAST COAST → EASTERN RLY · HOWRAH GATEWAY",
       timetableType: "ILLUSTRATIVE",
       timetableLabel: "illustrative timetable",
+      timetableBasis: "approximate",
       fogCorridorLevel: "MODERATE",
       fogSeverityMultiplier: FOG_MULTIPLIER_BY_LEVEL.MODERATE,
       leg1: {
@@ -202,6 +203,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
       corridorTag: "[Scenario] NORTH CENTRAL RLY · KANPUR INDO-GANGETIC FOG",
       timetableType: "VERIFIED_IRCTC",
       timetableLabel: "Overnight 04:45 -> 06:00 Shatabdi",
+      timetableBasis: "approximate",
       fogCorridorLevel: "SEVERE",
       fogSeverityMultiplier: FOG_MULTIPLIER_BY_LEVEL.SEVERE,
       leg1: {
@@ -279,6 +281,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
       corridorTag: "[Scenario] NORTHERN RLY · MORADABAD TERAI FOG (< 50M)",
       timetableType: "ILLUSTRATIVE",
       timetableLabel: "illustrative timetable",
+      timetableBasis: "approximate",
       fogCorridorLevel: "SEVERE",
       fogSeverityMultiplier: FOG_MULTIPLIER_BY_LEVEL.SEVERE,
       leg1: {

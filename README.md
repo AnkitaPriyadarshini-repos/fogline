@@ -85,7 +85,7 @@ Run the automated read-only + `401` audit script: `bash scripts/verify-live.sh "
 ---
 
 ## Scope & Limitations
-- **Simulated Scenario Telemetry:** Train delays are simulated scenario data (`12305 -> 12033` uses verbatim IRCTC overnight-to-morning times; `BBS` and `LKO` pair real train numbers with fixed `illustrative timetable` windows anchored server-side).
+- **Simulated Scenario Telemetry & Approximate Timetables:** Train delays are simulated scenario data (`12305 -> 12033` uses approximate published overnight-to-morning times; `BBS` and `LKO` use fixed `illustrative timetable` replay windows anchored server-side). See [docs/TIMETABLES.md](./docs/TIMETABLES.md).
 - **No Public NTES API:** Indian Railways NTES does not expose a public live API; external delay ingestion is modeled as a signed generic webhook (`POST /api/webhook`).
 - **Heuristic Model, Not ML:** Fog risk scoring and `+30m / +60m / +90m` projections use explicit deterministic heuristics; corridor multipliers (`MB 1.30x`, `CNB 1.25x`, `HWH 1.12x`) are assumptions to be calibrated against historical delay data.
 - **Weather Attribution:** Junction visibility and humidity come from [Open-Meteo.com](https://open-meteo.com/) under CC BY 4.0 (non-commercial hackathon use; production requires a commercial plan or IMD/METAR feed).
@@ -96,6 +96,7 @@ Run the automated read-only + `401` audit script: `bash scripts/verify-live.sh "
 ## Tests & Documentation Links
 - **Unit & Route Tests (`npm test`):** **44 / 44 passing** across 10 Vitest suites (`risk-engine` 11, `webhook-auth` 5, `fog-forecast` 5, `store-durability` 5, `fog-weather` 4, `dedupe-lock` 4, `auth-routes` 4, `pnr-parser` 2, `ics-export` 2, `staleness-metric` 2).
 - **Detailed Docs:**
+  - [Timetables & Verification Sources](./docs/TIMETABLES.md)
   - [Architecture, Scoring Formulas & Cost Math](./docs/ARCHITECTURE-AND-COSTS.md)
   - [Alarm & DLQ Owner Proof Runbook](./docs/PROVE-ALARMS.md)
   - [Hackathon Demo Script (<3 min)](./docs/DEMO-SCRIPT.md)

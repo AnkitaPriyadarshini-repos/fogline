@@ -21,8 +21,8 @@ riskScore          = round2(clamp(baseSigmoidScore * fogSeverityMultiplier, 0.0,
 - Station volatility constants (`MB: 1.30x`, `CNB/LKO/NDLS: 1.25x`, `HWH: 1.12x`): assumed heuristic constants to be calibrated against historical delay data.
 
 ### Timetable Provenance (`src/lib/sample-routes.ts`)
-- **`HWH -> CNB -> NDLS`:** Verbatim overnight pairing `12305` (`HWH 14:05 -> CNB 04:45`) -> `12033` (`CNB 06:00 -> NDLS 11:20`), with real CNB -> NDLS fallbacks (`12419` `07:36`, `12561` `09:40`, `12553` `23:55`).
-- **`BBS -> HWH -> NDLS` & `LKO -> MB -> DEC`:** Real train identities (`12278`, `12301`, `12229`, `14311`) paired with fixed replay connection slots explicitly labeled `illustrative timetable` across API, UI, SNS emails, and `.ics` exports.
+- **`HWH -> CNB -> NDLS`:** Approximate published overnight pairing `12305` (`HWH 14:05 -> CNB 04:45`) -> `12033` (`CNB 06:00 -> NDLS 11:20`), with CNB -> NDLS fallbacks (`12419` `07:36`, `12561` `09:40` approximate arr, `12553` `23:55`). See [TIMETABLES.md](./TIMETABLES.md).
+- **`BBS -> HWH -> NDLS` & `LKO -> MB -> DEC`:** Published train identities (`12278`, `12301`, `12229`, `14311`) paired with fixed replay connection slots explicitly labeled `illustrative timetable` and `timetableBasis: "approximate"` across API, UI, SNS emails, and `.ics` exports.
 - **Scenario Clock Persistence:** Anchored once server-side (`config#scenario-anchor` in DynamoDB `FoglineTrips`) so reloads and polls preserve consistent clocks until an owner calls `POST /api/reanchor`.
 
 ---

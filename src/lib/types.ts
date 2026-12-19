@@ -137,6 +137,7 @@ export interface TripRecord {
   corridorTag: string;
   timetableType?: TimetableSourceType;
   timetableLabel?: string;
+  timetableBasis?: string;
   fogCorridorLevel: "LOW" | "MODERATE" | "SEVERE";
   fogSeverityMultiplier: number;
   leg1: TrainLeg;

@@ -298,7 +298,7 @@ export function buildSnsAlertPayload(params: {
     `Effective Buffer: ${evaluation.effectiveBufferMin}m | Net Margin: ${evaluation.netMarginMin}m | Risk Score: ${evaluation.riskScore.toFixed(2)}`,
     `Notice: Because Leg 2 (${trip.leg2.trainNumber}) is a separate booking ending/starting at ${trip.leg1.toCode}, your second ticket may need rebooking or cancellation (check IRCTC rules).`,
     fallbackLine,
-    ...(timetableNote ? [timetableNote] : []),
+    `Times are approximate; confirm on NTES or the IRCTC app.${timetableNote ? ` (${timetableNote})` : ""}`,
     `Dedup Key: ${decision.deduplicationKey}`,
   ].join("\n");
 

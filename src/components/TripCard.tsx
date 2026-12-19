@@ -234,7 +234,17 @@ export function TripCard({
                     }`}
               </span>
 
-              {/* Timetable Provenance Pill (Real IRCTC vs Illustrative Timetable) */}
+              {/* Timetable Provenance & Approximate Basis Label */}
+              <a
+                href="https://github.com/AnkitaPriyadarshini-repos/fogline/blob/main/docs/TIMETABLES.md"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="View timetable provenance & verification table (docs/TIMETABLES.md). Times are approximate; confirm on NTES or IRCTC."
+                className="inline-flex items-center rounded-full border border-slate-300 bg-white px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-700 underline-offset-2 hover:border-slate-400 hover:underline"
+              >
+                Timetable: {trip.timetableBasis ?? "approximate"}
+              </a>
+
               {trip.timetableLabel && (
                 <span
                   className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
