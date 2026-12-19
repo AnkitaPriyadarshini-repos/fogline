@@ -16,12 +16,13 @@ import {
   evaluateTripRisk,
   FOG_MULTIPLIER_BY_LEVEL,
 } from "./risk-engine";
-import { createSeedState } from "./sample-routes";
+import { createSeedState, getSeedScheduleMap } from "./sample-routes";
 import type {
   AlertDispatchRecord,
   AuditEvent,
   BackendMode,
   CreateTripInput,
+  ExecutionTrace,
   FallbackTrain,
   IngestionSource,
   StoreSnapshot,
@@ -138,6 +139,102 @@ function sortTripsByPriority(trips: TripRecord[]): TripRecord[] {
     if (diff !== 0) return diff;
     return b.evaluation.riskScore - a.evaluation.riskScore;
   });
+}
+
+function createCorrelationId(prefix = "evt"): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/**
+ * Keep the 3 canonical demo corridors anchored to today's IST date and verified
+ * route metadata without resetting live delay/alert counters stored in DynamoDB.
+ */
+function reanchorDemoTrips(trips: TripRecord[]): TripRecord[] {
+  const schedules = getSeedScheduleMap();
+  return trips.map((trip) => {
+    const sched = schedules[trip.id];
+    if (!sched) return trip;
+
+    let leg1 = trip.leg1;
+    const leg2 = trip.leg2;
+
+    if (trip.id === "trip-bbs-hwh-ndls" && leg1.trainNumber === "12802") {
+      leg1 = {
+        ...leg1,
+        trainNumber: "12278",
+        trainName: "Puri–HWH Shatabdi Exp",
+      };
+    } else if (trip.id === "trip-hwh-cnb-ndls" && leg1.trainNumber === "12313") {
+      leg1 = {
+        ...leg1,
+        trainNumber: "12305",
+        trainName: "Howrah–NDLS Rajdhani",
+      };
+    }
+
+    const updatedLeg1 = {
+      ...leg1,
+      scheduledDep: sched.leg1Dep,
+      scheduledArr: sched.leg1Arr,
+    };
+    const updatedLeg2 = {
+      ...leg2,
+      scheduledDep: sched.leg2Dep,
+      scheduledArr: sched.leg2Arr,
+    };
+    const updatedFallbacks = trip.candidateFallbacks.map((fb, idx) => {
+      const fbSched = sched.fallbacks[idx];
+      return fbSched
+        ? { ...fb, scheduledDep: fbSched.dep, scheduledArr: fbSched.arr }
+        : fb;
+    });
+
+    const refreshedBase = {
+      ...trip,
+      leg1: updatedLeg1,
+      leg2: updatedLeg2,
+      candidateFallbacks: updatedFallbacks,
+    };
+
+    return {
+      ...refreshedBase,
+      evaluation: evaluateTripRisk(refreshedBase, trip.currentDelayMin),
+    };
+  });
+}
+
+function hydrateAlertLogFromTrips(
+  trips: TripRecord[],
+  currentLog: AlertDispatchRecord[],
+  transport: "AWS SNS" | "SIMULATION SNS"
+): AlertDispatchRecord[] {
+  if (currentLog.length > 0) return currentLog;
+  const derived: AlertDispatchRecord[] = [];
+  for (const trip of trips) {
+    if (trip.alertCount > 0 || trip.evaluation.status === "MISS_LIKELY") {
+      const snsEvt = trip.auditTrail.find((e) => e.source === "SNS");
+      const msgMatch = snsEvt?.detail.match(/MessageId:\s*([^\s|]+)/i);
+      const decision = evaluateAlertDeduplication({
+        tripId: trip.id,
+        previousStatus: "WATCH",
+        nextStatus: trip.evaluation.status,
+        currentDelayMin: trip.currentDelayMin,
+        lastAlertDelayMin: null,
+        lastAlertAt: null,
+      });
+      const built = buildSnsAlertPayload({
+        trip,
+        evaluation: trip.evaluation,
+        decision,
+        previousStatus: "WATCH",
+        transport,
+        nowIso: trip.lastAlertAt ?? trip.updatedAt,
+      });
+      built.snsMessageId = msgMatch?.[1] ?? "aws-sns-persisted";
+      derived.push(built);
+    }
+  }
+  return derived;
 }
 
 function applySimulationToTrip(
@@ -305,11 +402,18 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
         items = seeded.trips;
       }
 
+      const normalizedTrips = reanchorDemoTrips(items);
+      const alertLog = hydrateAlertLogFromTrips(
+        normalizedTrips,
+        mem.alertLog,
+        "AWS SNS"
+      );
+
       return {
         mode: "AWS LIVE",
         region: aws.region,
-        trips: sortTripsByPriority(items),
-        alertLog: mem.alertLog,
+        trips: sortTripsByPriority(normalizedTrips),
+        alertLog,
         lastPolledAt: new Date().toISOString(),
         diagnostics: {
           hasTableName: true,
@@ -330,11 +434,18 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
     }
   }
 
+  const normalizedMemTrips = reanchorDemoTrips(mem.trips);
+  const memAlertLog = hydrateAlertLogFromTrips(
+    normalizedMemTrips,
+    mem.alertLog,
+    "SIMULATION SNS"
+  );
+
   return {
     mode: "SIMULATION FALLBACK",
     region: aws.region,
-    trips: sortTripsByPriority(mem.trips),
-    alertLog: mem.alertLog,
+    trips: sortTripsByPriority(normalizedMemTrips),
+    alertLog: memAlertLog,
     lastPolledAt: mem.lastPolledAt,
     diagnostics: {
       hasTableName: Boolean(aws.tableName),
@@ -353,10 +464,13 @@ export async function createTrip(input: CreateTripInput): Promise<{
   trip: TripRecord;
   mode: BackendMode;
   alertEntry: AlertDispatchRecord | null;
+  executionTrace: ExecutionTrace;
 }> {
   const aws = resolveAwsConfig();
   const mem = getMemoryStore();
   const nowIso = new Date().toISOString();
+  const eventId = createCorrelationId("evt-create");
+  const evalStart = performance.now();
 
   const fogLevel = input.fogCorridorLevel ?? "MODERATE";
   const multiplier = FOG_MULTIPLIER_BY_LEVEL[fogLevel];
@@ -459,21 +573,27 @@ export async function createTrip(input: CreateTripInput): Promise<{
     mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
   }
 
+  let ddbWritten = false;
+  let snsMessageId: string | undefined;
+
   if (aws.tableName && hasUsableAwsCredentials()) {
     try {
       const client = createDocClient(aws.region);
       await client.send(
         new PutCommand({ TableName: aws.tableName, Item: trip })
       );
+      ddbWritten = true;
       if (alertEntry && !alertEntry.suppressed && aws.topicArn) {
         const sns = new SNSClient({ region: aws.region });
-        await sns.send(
+        const snsRes = await sns.send(
           new PublishCommand({
             TopicArn: aws.topicArn,
             Subject: alertEntry.subject.slice(0, 100),
             Message: alertEntry.bodyPreview,
           })
         );
+        snsMessageId = snsRes.MessageId;
+        alertEntry.snsMessageId = snsRes.MessageId;
       }
       mode = "AWS LIVE";
     } catch (error) {
@@ -484,10 +604,45 @@ export async function createTrip(input: CreateTripInput): Promise<{
     }
   }
 
+  if (alertEntry && !alertEntry.suppressed && !alertEntry.snsMessageId) {
+    snsMessageId = `sim-msg-${Date.now().toString(36)}`;
+    alertEntry.snsMessageId = snsMessageId;
+  }
+
   mem.trips = [trip, ...mem.trips];
   mem.lastPolledAt = nowIso;
 
-  return { trip, mode, alertEntry };
+  const executionTrace: ExecutionTrace = {
+    eventId,
+    operation: "CREATE_TRIP",
+    mode,
+    region: aws.region,
+    timestamp: nowIso,
+    tripId: trip.id,
+    corridorLabel: trip.corridorLabel,
+    dynamoDb: {
+      tableName: aws.tableName ?? "FoglineTrips (in-memory)",
+      status: ddbWritten ? "WRITTEN" : "SIMULATED",
+      timestamp: nowIso,
+    },
+    lambda: {
+      functionName: aws.lambdaName ?? "risk-evaluator (local)",
+      invoked: false,
+      durationMs: Math.max(1, Math.round(performance.now() - evalStart)),
+    },
+    sns: {
+      topicArn: aws.topicArn,
+      status: alertEntry
+        ? alertEntry.suppressed
+          ? "DEDUPLICATED"
+          : "SENT"
+        : "NOT_TRIGGERED",
+      messageId: snsMessageId,
+      deduplicationReason: alertEntry?.reason,
+    },
+  };
+
+  return { trip, mode, alertEntry, executionTrace };
 }
 
 export async function simulateTripDelay(params: {
@@ -498,10 +653,12 @@ export async function simulateTripDelay(params: {
   trip: TripRecord;
   alertEntry: AlertDispatchRecord | null;
   mode: BackendMode;
+  executionTrace: ExecutionTrace;
 }> {
   const aws = resolveAwsConfig();
   const mem = getMemoryStore();
   const nowIso = new Date().toISOString();
+  const eventId = createCorrelationId(params.reset ? "evt-reset" : "evt-sim");
 
   if (aws.tableName && hasUsableAwsCredentials()) {
     try {
@@ -519,11 +676,17 @@ export async function simulateTripDelay(params: {
       }
 
       if (existingTrip) {
-        // Prefer invoking the deployed risk-evaluator Lambda if configured
+        [existingTrip] = reanchorDemoTrips([existingTrip]);
+
+        let lambdaInvoked = false;
+        let lambdaStatusCode: number | undefined;
+        const lambdaStart = performance.now();
+
+        // Invoke deployed risk-evaluator Lambda when configured
         if (aws.lambdaName && !params.reset) {
           try {
             const lambda = new LambdaClient({ region: aws.region });
-            await lambda.send(
+            const lambdaRes = await lambda.send(
               new InvokeCommand({
                 FunctionName: aws.lambdaName,
                 InvocationType: "RequestResponse",
@@ -536,6 +699,8 @@ export async function simulateTripDelay(params: {
                 ),
               })
             );
+            lambdaInvoked = true;
+            lambdaStatusCode = lambdaRes.StatusCode ?? 200;
           } catch (lambdaErr) {
             console.warn(
               "[fogline/store] Lambda invoke fallback to direct DDB+SNS:",
@@ -543,6 +708,10 @@ export async function simulateTripDelay(params: {
             );
           }
         }
+        const lambdaDurationMs = Math.max(
+          1,
+          Math.round(performance.now() - lambdaStart)
+        );
 
         const { updatedTrip, alertEntry } = applySimulationToTrip(
           existingTrip,
@@ -551,20 +720,30 @@ export async function simulateTripDelay(params: {
           nowIso
         );
 
-        await client.send(
-          new PutCommand({ TableName: aws.tableName, Item: updatedTrip })
-        );
-
+        let snsMessageId: string | undefined;
         if (alertEntry && !alertEntry.suppressed && aws.topicArn) {
           const sns = new SNSClient({ region: aws.region });
-          await sns.send(
+          const snsRes = await sns.send(
             new PublishCommand({
               TopicArn: aws.topicArn,
               Subject: alertEntry.subject.slice(0, 100),
               Message: alertEntry.bodyPreview,
             })
           );
+          snsMessageId = snsRes.MessageId;
+          alertEntry.snsMessageId = snsRes.MessageId;
+          if (snsRes.MessageId && updatedTrip.auditTrail[0]?.source === "SNS") {
+            updatedTrip.auditTrail[0] = {
+              ...updatedTrip.auditTrail[0],
+              detail: `${updatedTrip.auditTrail[0].detail} | MessageId: ${snsRes.MessageId}`,
+            };
+          }
         }
+
+        const ddbTimestamp = new Date().toISOString();
+        await client.send(
+          new PutCommand({ TableName: aws.tableName, Item: updatedTrip })
+        );
 
         if (alertEntry) {
           mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
@@ -574,7 +753,43 @@ export async function simulateTripDelay(params: {
         );
         mem.lastPolledAt = nowIso;
 
-        return { trip: updatedTrip, alertEntry, mode: "AWS LIVE" };
+        const executionTrace: ExecutionTrace = {
+          eventId,
+          operation: params.reset ? "RESET" : "SIMULATE",
+          mode: "AWS LIVE",
+          region: aws.region,
+          timestamp: ddbTimestamp,
+          tripId: updatedTrip.id,
+          corridorLabel: updatedTrip.corridorLabel,
+          dynamoDb: {
+            tableName: aws.tableName,
+            status: "WRITTEN",
+            timestamp: ddbTimestamp,
+          },
+          lambda: {
+            functionName: aws.lambdaName ?? "risk-evaluator",
+            invoked: lambdaInvoked,
+            durationMs: lambdaDurationMs,
+            statusCode: lambdaStatusCode,
+          },
+          sns: {
+            topicArn: aws.topicArn,
+            status: alertEntry
+              ? alertEntry.suppressed
+                ? "DEDUPLICATED"
+                : "SENT"
+              : "NOT_TRIGGERED",
+            messageId: snsMessageId,
+            deduplicationReason: alertEntry?.reason,
+          },
+        };
+
+        return {
+          trip: updatedTrip,
+          alertEntry,
+          mode: "AWS LIVE",
+          executionTrace,
+        };
       }
     } catch (error) {
       console.warn(
@@ -588,13 +803,21 @@ export async function simulateTripDelay(params: {
   if (!target) {
     throw new Error(`Trip not found: ${params.tripId}`);
   }
+  const [reanchoredTarget] = reanchorDemoTrips([target]);
+  const simStart = performance.now();
 
   const { updatedTrip, alertEntry } = applySimulationToTrip(
-    target,
+    reanchoredTarget,
     params,
     "SIMULATION SNS",
     nowIso
   );
+
+  let snsMessageId: string | undefined;
+  if (alertEntry && !alertEntry.suppressed) {
+    snsMessageId = `sim-msg-${Date.now().toString(36)}`;
+    alertEntry.snsMessageId = snsMessageId;
+  }
 
   mem.trips = mem.trips.map((t) => (t.id === updatedTrip.id ? updatedTrip : t));
   if (alertEntry) {
@@ -602,10 +825,41 @@ export async function simulateTripDelay(params: {
   }
   mem.lastPolledAt = nowIso;
 
+  const executionTrace: ExecutionTrace = {
+    eventId,
+    operation: params.reset ? "RESET" : "SIMULATE",
+    mode: "SIMULATION FALLBACK",
+    region: aws.region,
+    timestamp: nowIso,
+    tripId: updatedTrip.id,
+    corridorLabel: updatedTrip.corridorLabel,
+    dynamoDb: {
+      tableName: "FoglineTrips (in-memory)",
+      status: "SIMULATED",
+      timestamp: nowIso,
+    },
+    lambda: {
+      functionName: "risk-evaluator (local)",
+      invoked: false,
+      durationMs: Math.max(1, Math.round(performance.now() - simStart)),
+    },
+    sns: {
+      topicArn: aws.topicArn,
+      status: alertEntry
+        ? alertEntry.suppressed
+          ? "DEDUPLICATED"
+          : "SENT"
+        : "NOT_TRIGGERED",
+      messageId: snsMessageId,
+      deduplicationReason: alertEntry?.reason,
+    },
+  };
+
   return {
     trip: updatedTrip,
     alertEntry,
     mode: "SIMULATION FALLBACK",
+    executionTrace,
   };
 }
 
@@ -613,10 +867,12 @@ export async function pollAllViaEventBridge(): Promise<{
   snapshot: StoreSnapshot;
   polledCount: number;
   suppressedCount: number;
+  executionTrace: ExecutionTrace;
 }> {
   const aws = resolveAwsConfig();
   const mem = getMemoryStore();
   const nowIso = new Date().toISOString();
+  const eventId = createCorrelationId("evt-eb");
 
   function applyPollAudit(
     trip: TripRecord,
@@ -678,9 +934,13 @@ export async function pollAllViaEventBridge(): Promise<{
 
   if (aws.tableName && hasUsableAwsCredentials()) {
     try {
+      let lambdaInvoked = false;
+      let lambdaStatusCode: number | undefined;
+      const lambdaStart = performance.now();
+
       if (aws.lambdaName) {
         const lambda = new LambdaClient({ region: aws.region });
-        await lambda.send(
+        const lambdaRes = await lambda.send(
           new InvokeCommand({
             FunctionName: aws.lambdaName,
             InvocationType: "RequestResponse",
@@ -693,13 +953,19 @@ export async function pollAllViaEventBridge(): Promise<{
             ),
           })
         );
+        lambdaInvoked = true;
+        lambdaStatusCode = lambdaRes.StatusCode ?? 200;
       }
+      const lambdaDurationMs = Math.max(
+        1,
+        Math.round(performance.now() - lambdaStart)
+      );
 
       const client = createDocClient(aws.region);
       const scan = await client.send(
         new ScanCommand({ TableName: aws.tableName })
       );
-      const items = (scan.Items ?? []) as TripRecord[];
+      const items = reanchorDemoTrips((scan.Items ?? []) as TripRecord[]);
       const updatedItems: TripRecord[] = [];
 
       for (const item of items) {
@@ -714,8 +980,37 @@ export async function pollAllViaEventBridge(): Promise<{
         }
       }
 
+      const ddbTimestamp = new Date().toISOString();
       mem.trips = updatedItems;
       mem.lastPolledAt = nowIso;
+
+      const executionTrace: ExecutionTrace = {
+        eventId,
+        operation: "EVENTBRIDGE_POLL",
+        mode: "AWS LIVE",
+        region: aws.region,
+        timestamp: ddbTimestamp,
+        corridorLabel: `${updatedItems.length} corridors scanned`,
+        dynamoDb: {
+          tableName: aws.tableName,
+          status: "WRITTEN",
+          timestamp: ddbTimestamp,
+        },
+        lambda: {
+          functionName: aws.lambdaName ?? "risk-evaluator",
+          invoked: lambdaInvoked,
+          durationMs: lambdaDurationMs,
+          statusCode: lambdaStatusCode,
+        },
+        sns: {
+          topicArn: aws.topicArn,
+          status: suppressedCount > 0 ? "DEDUPLICATED" : "NOT_TRIGGERED",
+          deduplicationReason:
+            suppressedCount > 0
+              ? `Suppressed ${suppressedCount} duplicate alert(s) — cooldown active`
+              : "No new MISS_LIKELY transitions",
+        },
+      };
 
       return {
         snapshot: {
@@ -727,6 +1022,7 @@ export async function pollAllViaEventBridge(): Promise<{
         },
         polledCount: updatedItems.length,
         suppressedCount,
+        executionTrace,
       };
     } catch (error) {
       console.warn(
@@ -736,8 +1032,9 @@ export async function pollAllViaEventBridge(): Promise<{
     }
   }
 
+  const pollStart = performance.now();
   const updatedTrips: TripRecord[] = [];
-  for (const trip of mem.trips) {
+  for (const trip of reanchorDemoTrips(mem.trips)) {
     const { updated, suppressedAlert } = applyPollAudit(
       trip,
       "SIMULATION SNS"
@@ -762,6 +1059,32 @@ export async function pollAllViaEventBridge(): Promise<{
     },
     polledCount: updatedTrips.length,
     suppressedCount,
+    executionTrace: {
+      eventId,
+      operation: "EVENTBRIDGE_POLL",
+      mode: "SIMULATION FALLBACK",
+      region: aws.region,
+      timestamp: nowIso,
+      corridorLabel: `${updatedTrips.length} corridors scanned`,
+      dynamoDb: {
+        tableName: "FoglineTrips (in-memory)",
+        status: "SIMULATED",
+        timestamp: nowIso,
+      },
+      lambda: {
+        functionName: "risk-evaluator (local)",
+        invoked: false,
+        durationMs: Math.max(1, Math.round(performance.now() - pollStart)),
+      },
+      sns: {
+        topicArn: aws.topicArn,
+        status: suppressedCount > 0 ? "DEDUPLICATED" : "NOT_TRIGGERED",
+        deduplicationReason:
+          suppressedCount > 0
+            ? `Suppressed ${suppressedCount} duplicate alert(s) — cooldown active`
+            : "No new MISS_LIKELY transitions",
+      },
+    },
   };
 }
 
@@ -778,10 +1101,12 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
   alertEntry: AlertDispatchRecord | null;
   mode: BackendMode;
   source: IngestionSource;
+  executionTrace: ExecutionTrace;
 }> {
   const aws = resolveAwsConfig();
   const mem = getMemoryStore();
   const nowIso = new Date().toISOString();
+  const eventId = createCorrelationId("evt-wh");
   const source: IngestionSource = input.source ?? "NTES";
   const normalizedTrain = input.trainNo.trim();
   const normalizedStation = input.stationCode.trim().toUpperCase();
@@ -888,7 +1213,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
       const scan = await client.send(
         new ScanCommand({ TableName: aws.tableName })
       );
-      const items = (scan.Items ?? []) as TripRecord[];
+      const items = reanchorDemoTrips((scan.Items ?? []) as TripRecord[]);
       const target = findMatch(items);
       if (!target) {
         throw new Error(
@@ -896,25 +1221,69 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
         );
       }
 
+      let lambdaInvoked = false;
+      let lambdaStatusCode: number | undefined;
+      const lambdaStart = performance.now();
+      if (aws.lambdaName) {
+        try {
+          const lambda = new LambdaClient({ region: aws.region });
+          const lambdaRes = await lambda.send(
+            new InvokeCommand({
+              FunctionName: aws.lambdaName,
+              InvocationType: "RequestResponse",
+              Payload: Buffer.from(
+                JSON.stringify({
+                  mode: "WEBHOOK",
+                  source,
+                  tripId: target.id,
+                  delayMin: nextDelayMin,
+                })
+              ),
+            })
+          );
+          lambdaInvoked = true;
+          lambdaStatusCode = lambdaRes.StatusCode ?? 200;
+        } catch (lambdaErr) {
+          console.warn(
+            "[fogline/store] Lambda webhook eval fallback:",
+            lambdaErr instanceof Error ? lambdaErr.message : String(lambdaErr)
+          );
+        }
+      }
+      const lambdaDurationMs = Math.max(
+        1,
+        Math.round(performance.now() - lambdaStart)
+      );
+
       const { updatedTrip, alertEntry, shouldPublishSns } = buildUpdatedTrip(
         target,
         "AWS SNS"
       );
 
-      await client.send(
-        new PutCommand({ TableName: aws.tableName, Item: updatedTrip })
-      );
-
+      let snsMessageId: string | undefined;
       if (shouldPublishSns && alertEntry && aws.topicArn) {
         const sns = new SNSClient({ region: aws.region });
-        await sns.send(
+        const snsRes = await sns.send(
           new PublishCommand({
             TopicArn: aws.topicArn,
             Subject: alertEntry.subject.slice(0, 100),
             Message: alertEntry.bodyPreview,
           })
         );
+        snsMessageId = snsRes.MessageId;
+        alertEntry.snsMessageId = snsRes.MessageId;
+        if (snsRes.MessageId && updatedTrip.auditTrail[0]?.source === "SNS") {
+          updatedTrip.auditTrail[0] = {
+            ...updatedTrip.auditTrail[0],
+            detail: `${updatedTrip.auditTrail[0].detail} | MessageId: ${snsRes.MessageId}`,
+          };
+        }
       }
+
+      const ddbTimestamp = new Date().toISOString();
+      await client.send(
+        new PutCommand({ TableName: aws.tableName, Item: updatedTrip })
+      );
 
       if (alertEntry) {
         mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
@@ -922,7 +1291,44 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
       mem.trips = items.map((t) => (t.id === updatedTrip.id ? updatedTrip : t));
       mem.lastPolledAt = nowIso;
 
-      return { trip: updatedTrip, alertEntry, mode: "AWS LIVE", source };
+      const executionTrace: ExecutionTrace = {
+        eventId,
+        operation: "WEBHOOK",
+        mode: "AWS LIVE",
+        region: aws.region,
+        timestamp: ddbTimestamp,
+        tripId: updatedTrip.id,
+        corridorLabel: updatedTrip.corridorLabel,
+        dynamoDb: {
+          tableName: aws.tableName,
+          status: "WRITTEN",
+          timestamp: ddbTimestamp,
+        },
+        lambda: {
+          functionName: aws.lambdaName ?? "risk-evaluator",
+          invoked: lambdaInvoked,
+          durationMs: lambdaDurationMs,
+          statusCode: lambdaStatusCode,
+        },
+        sns: {
+          topicArn: aws.topicArn,
+          status: alertEntry
+            ? alertEntry.suppressed
+              ? "DEDUPLICATED"
+              : "SENT"
+            : "NOT_TRIGGERED",
+          messageId: snsMessageId,
+          deduplicationReason: alertEntry?.reason,
+        },
+      };
+
+      return {
+        trip: updatedTrip,
+        alertEntry,
+        mode: "AWS LIVE",
+        source,
+        executionTrace,
+      };
     } catch (error) {
       if (
         error instanceof Error &&
@@ -937,14 +1343,21 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
     }
   }
 
-  const target = findMatch(mem.trips);
+  const target = findMatch(reanchorDemoTrips(mem.trips));
   if (!target) {
     throw new Error(
       `No monitored corridor matched train ${normalizedTrain} at ${normalizedStation}.`
     );
   }
 
+  const simStart = performance.now();
   const { updatedTrip, alertEntry } = buildUpdatedTrip(target, "SIMULATION SNS");
+  let snsMessageId: string | undefined;
+  if (alertEntry && !alertEntry.suppressed) {
+    snsMessageId = `sim-msg-${Date.now().toString(36)}`;
+    alertEntry.snsMessageId = snsMessageId;
+  }
+
   mem.trips = mem.trips.map((t) => (t.id === updatedTrip.id ? updatedTrip : t));
   if (alertEntry) {
     mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
@@ -956,5 +1369,34 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
     alertEntry,
     mode: "SIMULATION FALLBACK",
     source,
+    executionTrace: {
+      eventId,
+      operation: "WEBHOOK",
+      mode: "SIMULATION FALLBACK",
+      region: aws.region,
+      timestamp: nowIso,
+      tripId: updatedTrip.id,
+      corridorLabel: updatedTrip.corridorLabel,
+      dynamoDb: {
+        tableName: "FoglineTrips (in-memory)",
+        status: "SIMULATED",
+        timestamp: nowIso,
+      },
+      lambda: {
+        functionName: "risk-evaluator (local)",
+        invoked: false,
+        durationMs: Math.max(1, Math.round(performance.now() - simStart)),
+      },
+      sns: {
+        topicArn: aws.topicArn,
+        status: alertEntry
+          ? alertEntry.suppressed
+            ? "DEDUPLICATED"
+            : "SENT"
+          : "NOT_TRIGGERED",
+        messageId: snsMessageId,
+        deduplicationReason: alertEntry?.reason,
+      },
+    },
   };
 }

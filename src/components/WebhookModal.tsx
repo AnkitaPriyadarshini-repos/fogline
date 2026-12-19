@@ -21,9 +21,9 @@ interface WebhookModalProps {
 
 const PRESETS: Array<{ label: string; payload: WebhookPayload }> = [
   {
-    label: "NTES · 12802 @ HWH (+55m · 65m Fog)",
+    label: "NTES · 12278 @ HWH (+55m · 65m Fog)",
     payload: {
-      trainNo: "12802",
+      trainNo: "12278",
       stationCode: "HWH",
       delayMin: 55,
       visibilityMeters: 65,
@@ -31,9 +31,9 @@ const PRESETS: Array<{ label: string; payload: WebhookPayload }> = [
     },
   },
   {
-    label: "RailYatri · 12313 @ CNB (+75m · 40m Fog)",
+    label: "RailYatri · 12305 @ CNB (+75m · 40m Fog)",
     payload: {
-      trainNo: "12313",
+      trainNo: "12305",
       stationCode: "CNB",
       delayMin: 75,
       visibilityMeters: 40,

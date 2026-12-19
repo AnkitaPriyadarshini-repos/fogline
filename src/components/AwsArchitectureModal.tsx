@@ -275,6 +275,103 @@ export function AwsArchitectureModal({
                   </div>
                 </div>
               </div>
+
+              {/* Honest Data Boundary + Region & India DLT Compliance */}
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 text-xs">
+                  <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#0F172A]">
+                    Honest Data &amp; Region Architecture
+                  </div>
+                  <p className="mt-1.5 leading-relaxed text-slate-700">
+                    <strong>Backend:</strong> Live AWS (Amplify SSR, DynamoDB{" "}
+                    <code className="font-mono text-[11px]">FoglineTrips</code>,
+                    EventBridge 5m rule, Lambda{" "}
+                    <code className="font-mono text-[11px]">risk-evaluator</code>,
+                    and Amazon SNS).{" "}
+                    <strong>Train &amp; Fog Feed:</strong> Simulated telemetry
+                    via UI presets and{" "}
+                    <code className="font-mono text-[11px]">
+                      POST /api/ingest/webhook
+                    </code>
+                    .
+                  </p>
+                  <p className="mt-2 leading-relaxed text-slate-600">
+                    <strong>Why {region} vs. ap-south-1:</strong> Sandbox deployed
+                    in <code className="font-mono text-[11px]">{region}</code>{" "}
+                    (Sydney); production Indian rollout targets{" "}
+                    <code className="font-mono text-[11px]">ap-south-1</code>{" "}
+                    (Mumbai) for data residency and &lt;25ms latency, using Email /
+                    Push / WhatsApp where commercial Indian SMS requires{" "}
+                    <strong>TRAI DLT</strong> registration.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 text-xs">
+                  <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#0F172A]">
+                    Forecast Methodology (Deterministic Heuristic)
+                  </div>
+                  <p className="mt-1.5 leading-relaxed text-slate-700">
+                    The <code className="font-mono text-[11px]">+30m / +60m / +90m</code>{" "}
+                    fog escalation strip in{" "}
+                    <code className="font-mono text-[11px]">fog-forecast.ts</code>{" "}
+                    uses an explicit, auditable heuristic rather than a black-box
+                    model:
+                  </p>
+                  <ul className="mt-1.5 space-y-1 font-mono text-[11px] text-slate-700">
+                    <li>
+                      • IMD visibility slip rate: ≤75m (14m/30m), ≤220m (7m/30m),
+                      &gt;220m (2m/30m)
+                    </li>
+                    <li>
+                      • Corridor Dec–Jan volatility: MB 1.30×, CNB/LKO/NDLS
+                      1.25×, HWH 1.12×
+                    </li>
+                    <li>
+                      • Escalation factors: 1.0× (+30m), 2.1× (+60m), 3.25×
+                      (+90m)
+                    </li>
+                  </ul>
+                </div>
+              </div>
+
+              {/* Well-Architected Production Roadmap */}
+              <div className="rounded-xl border border-[#C7D2FE] bg-[#EEF2FF]/50 p-4 text-xs">
+                <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#1E1B4B]">
+                  Well-Architected Production Roadmap
+                </div>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="rounded-lg border border-[#C7D2FE] bg-white p-2.5 text-slate-700">
+                    <strong className="text-[#0F172A]">
+                      Mumbai Residency &amp; Cognito Auth:
+                    </strong>{" "}
+                    Migrate stack to{" "}
+                    <code className="font-mono text-[11px]">ap-south-1</code>{" "}
+                    with Amazon Cognito per-user trip isolation.
+                  </div>
+                  <div className="rounded-lg border border-[#C7D2FE] bg-white p-2.5 text-slate-700">
+                    <strong className="text-[#0F172A]">
+                      Webhook Security:
+                    </strong>{" "}
+                    Add HMAC-SHA256 payload signatures + API Gateway rate
+                    throttling for NTES / IMD feeds.
+                  </div>
+                  <div className="rounded-lg border border-[#C7D2FE] bg-white p-2.5 text-slate-700">
+                    <strong className="text-[#0F172A]">
+                      Resilience &amp; Least Privilege:
+                    </strong>{" "}
+                    Scoped IAM + SQS Dead-Letter Queue (DLQ) + conditional
+                    DynamoDB idempotency for deduplication.
+                  </div>
+                  <div className="rounded-lg border border-[#C7D2FE] bg-white p-2.5 text-slate-700">
+                    <strong className="text-[#0F172A]">
+                      Observability &amp; Cost:
+                    </strong>{" "}
+                    CloudWatch alarms on Lambda/DLQ/SNS errors;{" "}
+                    <strong>approx. $0.85–$1.50 / month</strong> per 1,000
+                    monitored trips.
+                  </div>
+                </div>
+              </div>
             </div>
           </motion.div>
         </div>

@@ -76,7 +76,11 @@ export function TopBar({
             </div>
 
             <span
-              title={`${mode} · ${region} · Synced ${syncedAgo}`}
+              title={
+                isAwsLive
+                  ? `Backend: Live AWS (DynamoDB + EventBridge + Lambda + SNS) in ${region} | Train & Fog Feed: Simulated telemetry · Synced ${syncedAgo}`
+                  : `Simulation Fallback · ${region} · Synced ${syncedAgo}`
+              }
               className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
                 isAwsLive
                   ? "border-emerald-400/35 bg-emerald-500/15 text-emerald-200"
@@ -95,9 +99,9 @@ export function TopBar({
                   }`}
                 />
               </span>
-              <span>{isAwsLive ? "LIVE" : "SIM"}</span>
-              <span className="hidden text-white/50 sm:inline">·</span>
-              <span className="hidden text-white/80 lg:inline">{region}</span>
+              <span>{isAwsLive ? "AWS LIVE" : "SIM MODE"}</span>
+              <span className="text-white/50">·</span>
+              <span className="text-white/90">{region}</span>
             </span>
           </div>
 

@@ -164,24 +164,32 @@ export function AlertDispatchDrawer({
                           {alert.suppressed ? (
                             <span className="inline-flex items-center gap-1 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[10px] font-bold text-[#D97706]">
                               <ShieldCheck className="h-3 w-3" />
-                              DEDUPLICATED (SUPPRESSED)
+                              DEDUPLICATED — cooldown active
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-0.5 text-[10px] font-bold text-[#DC2626]">
                               <CheckCircle2 className="h-3 w-3" />
-                              PUBLISHED · {alert.transport}
+                              SENT · {alert.transport}
                             </span>
                           )}
                           <span className="font-bold text-[#0F172A]">
                             {alert.corridorLabel}
                           </span>
                         </div>
-                        <span className="text-[11px] text-slate-600">
+                        <span className="text-[11px] tabular-nums text-slate-600">
                           {formatAuditTimestamp(alert.dispatchedAt)} IST
                         </span>
                       </div>
 
                       <div className="mt-2.5 space-y-1 text-[11px]">
+                        <div className="text-slate-600">
+                          SNS MESSAGE ID:{" "}
+                          <span className="font-semibold tabular-nums text-[#0F172A]">
+                            {alert.suppressed
+                              ? "Suppressed (cooldown active)"
+                              : alert.snsMessageId ?? "Pending SNS receipt"}
+                          </span>
+                        </div>
                         <div className="text-slate-600">
                           DEDUP KEY:{" "}
                           <span className="font-semibold text-[#0F172A]">

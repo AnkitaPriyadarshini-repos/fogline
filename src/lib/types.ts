@@ -45,6 +45,39 @@ export interface AlertDispatchRecord {
   bodyPreview: string;
   transport: "AWS SNS" | "SIMULATION SNS";
   suppressed: boolean;
+  snsMessageId?: string;
+}
+
+export interface ExecutionTrace {
+  eventId: string;
+  operation:
+    | "SIMULATE"
+    | "RESET"
+    | "EVENTBRIDGE_POLL"
+    | "WEBHOOK"
+    | "CREATE_TRIP";
+  mode: BackendMode;
+  region: string;
+  timestamp: string;
+  tripId?: string;
+  corridorLabel?: string;
+  dynamoDb: {
+    tableName: string;
+    status: "WRITTEN" | "SIMULATED";
+    timestamp: string;
+  };
+  lambda: {
+    functionName: string;
+    invoked: boolean;
+    durationMs: number;
+    statusCode?: number;
+  };
+  sns: {
+    topicArn: string | null;
+    status: "SENT" | "DEDUPLICATED" | "NOT_TRIGGERED";
+    messageId?: string;
+    deduplicationReason?: string;
+  };
 }
 
 export type IngestionSource = "NTES" | "RailYatri" | "IMD_WEBHOOK";

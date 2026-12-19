@@ -6,12 +6,111 @@ import {
 } from "./risk-engine";
 import type { AlertDispatchRecord, TripRecord } from "./types";
 
-const SEED_TIMESTAMP = "2026-12-18T14:50:00.000Z";
+const IST_OFFSET_MS = 330 * 60_000;
+const DAY_MS = 86_400_000;
 
-export function createSeedState(): {
+/**
+ * Format an ISO-8601 +05:30 timestamp relative to the current IST calendar day
+ * so seeded hackathon/demo trips always stay current on any viewing date.
+ */
+export function buildRelativeIstIso(
+  dayOffset: number,
+  timeHHMM: string,
+  referenceNow: Date = new Date()
+): string {
+  const shifted = new Date(
+    referenceNow.getTime() + IST_OFFSET_MS + dayOffset * DAY_MS
+  );
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const year = shifted.getUTCFullYear();
+  const month = pad(shifted.getUTCMonth() + 1);
+  const day = pad(shifted.getUTCDate());
+  return `${year}-${month}-${day}T${timeHHMM}:00+05:30`;
+}
+
+export function getSeedScheduleMap(
+  referenceNow: Date = new Date()
+): Record<
+  string,
+  {
+    leg1Dep: string;
+    leg1Arr: string;
+    leg2Dep: string;
+    leg2Arr: string;
+    fallbacks: Array<{ dep: string; arr: string }>;
+  }
+> {
+  return {
+    "trip-bbs-hwh-ndls": {
+      leg1Dep: buildRelativeIstIso(0, "06:47", referenceNow),
+      leg1Arr: buildRelativeIstIso(0, "15:35", referenceNow),
+      leg2Dep: buildRelativeIstIso(0, "16:50", referenceNow),
+      leg2Arr: buildRelativeIstIso(1, "10:05", referenceNow),
+      fallbacks: [
+        {
+          dep: buildRelativeIstIso(0, "17:45", referenceNow),
+          arr: buildRelativeIstIso(1, "11:25", referenceNow),
+        },
+        {
+          dep: buildRelativeIstIso(0, "19:35", referenceNow),
+          arr: buildRelativeIstIso(1, "17:35", referenceNow),
+        },
+        {
+          dep: buildRelativeIstIso(0, "21:55", referenceNow),
+          arr: buildRelativeIstIso(1, "20:55", referenceNow),
+        },
+      ],
+    },
+    "trip-hwh-cnb-ndls": {
+      leg1Dep: buildRelativeIstIso(-1, "14:05", referenceNow),
+      leg1Arr: buildRelativeIstIso(0, "04:45", referenceNow),
+      leg2Dep: buildRelativeIstIso(0, "06:20", referenceNow),
+      leg2Arr: buildRelativeIstIso(0, "12:30", referenceNow),
+      fallbacks: [
+        {
+          dep: buildRelativeIstIso(0, "07:45", referenceNow),
+          arr: buildRelativeIstIso(0, "15:00", referenceNow),
+        },
+        {
+          dep: buildRelativeIstIso(0, "09:10", referenceNow),
+          arr: buildRelativeIstIso(0, "16:15", referenceNow),
+        },
+        {
+          dep: buildRelativeIstIso(0, "11:25", referenceNow),
+          arr: buildRelativeIstIso(0, "18:45", referenceNow),
+        },
+      ],
+    },
+    "trip-lko-mb-dec": {
+      leg1Dep: buildRelativeIstIso(-1, "22:00", referenceNow),
+      leg1Arr: buildRelativeIstIso(0, "03:25", referenceNow),
+      leg2Dep: buildRelativeIstIso(0, "04:20", referenceNow),
+      leg2Arr: buildRelativeIstIso(0, "10:15", referenceNow),
+      fallbacks: [
+        {
+          dep: buildRelativeIstIso(0, "05:35", referenceNow),
+          arr: buildRelativeIstIso(0, "11:20", referenceNow),
+        },
+        {
+          dep: buildRelativeIstIso(0, "07:15", referenceNow),
+          arr: buildRelativeIstIso(0, "12:40", referenceNow),
+        },
+        {
+          dep: buildRelativeIstIso(0, "08:40", referenceNow),
+          arr: buildRelativeIstIso(0, "14:10", referenceNow),
+        },
+      ],
+    },
+  };
+}
+
+export function createSeedState(referenceNow: Date = new Date()): {
   trips: TripRecord[];
   alertLog: AlertDispatchRecord[];
 } {
+  const seedTimestamp = referenceNow.toISOString();
+  const schedules = getSeedScheduleMap(referenceNow);
+
   const rawTrips: Array<
     Omit<TripRecord, "evaluation" | "auditTrail" | "updatedAt">
   > = [
@@ -22,14 +121,14 @@ export function createSeedState(): {
       fogCorridorLevel: "MODERATE",
       fogSeverityMultiplier: FOG_MULTIPLIER_BY_LEVEL.MODERATE,
       leg1: {
-        trainNumber: "12802",
-        trainName: "Purushottam Exp",
+        trainNumber: "12278",
+        trainName: "Puri–HWH Shatabdi Exp",
         fromCode: "BBS",
         fromName: "Bhubaneswar",
         toCode: "HWH",
         toName: "Howrah Jn",
-        scheduledDep: "2026-12-19T06:20:00+05:30",
-        scheduledArr: "2026-12-19T15:35:00+05:30",
+        scheduledDep: schedules["trip-bbs-hwh-ndls"].leg1Dep,
+        scheduledArr: schedules["trip-bbs-hwh-ndls"].leg1Arr,
         platform: "PF-09",
       },
       leg2: {
@@ -39,8 +138,8 @@ export function createSeedState(): {
         fromName: "Howrah Jn",
         toCode: "NDLS",
         toName: "New Delhi",
-        scheduledDep: "2026-12-19T16:50:00+05:30",
-        scheduledArr: "2026-12-20T10:05:00+05:30",
+        scheduledDep: schedules["trip-bbs-hwh-ndls"].leg2Dep,
+        scheduledArr: schedules["trip-bbs-hwh-ndls"].leg2Arr,
         platform: "PF-09",
       },
       stationTransferMin: 25,
@@ -57,8 +156,8 @@ export function createSeedState(): {
           trainName: "Howrah–NDLS Duronto Exp",
           fromCode: "HWH",
           toCode: "NDLS",
-          scheduledDep: "2026-12-19T17:45:00+05:30",
-          scheduledArr: "2026-12-20T11:25:00+05:30",
+          scheduledDep: schedules["trip-bbs-hwh-ndls"].fallbacks[0].dep,
+          scheduledArr: schedules["trip-bbs-hwh-ndls"].fallbacks[0].arr,
           platform: "PF-08",
           seatClassSummary: "2A / 3A Available",
         },
@@ -67,8 +166,8 @@ export function createSeedState(): {
           trainName: "Poorva Express",
           fromCode: "HWH",
           toCode: "NDLS",
-          scheduledDep: "2026-12-19T19:35:00+05:30",
-          scheduledArr: "2026-12-20T17:35:00+05:30",
+          scheduledDep: schedules["trip-bbs-hwh-ndls"].fallbacks[1].dep,
+          scheduledArr: schedules["trip-bbs-hwh-ndls"].fallbacks[1].arr,
           platform: "PF-11",
           seatClassSummary: "3A / SL RAC",
         },
@@ -77,8 +176,8 @@ export function createSeedState(): {
           trainName: "Netaji Express",
           fromCode: "HWH",
           toCode: "NDLS",
-          scheduledDep: "2026-12-19T21:55:00+05:30",
-          scheduledArr: "2026-12-20T20:55:00+05:30",
+          scheduledDep: schedules["trip-bbs-hwh-ndls"].fallbacks[2].dep,
+          scheduledArr: schedules["trip-bbs-hwh-ndls"].fallbacks[2].arr,
           platform: "PF-14",
           seatClassSummary: "2A / 3A / SL",
         },
@@ -91,14 +190,14 @@ export function createSeedState(): {
       fogCorridorLevel: "SEVERE",
       fogSeverityMultiplier: FOG_MULTIPLIER_BY_LEVEL.SEVERE,
       leg1: {
-        trainNumber: "12313",
-        trainName: "Sealdah Rajdhani",
+        trainNumber: "12305",
+        trainName: "Howrah–NDLS Rajdhani",
         fromCode: "HWH",
         fromName: "Howrah Jn",
         toCode: "CNB",
         toName: "Kanpur Central",
-        scheduledDep: "2026-12-18T16:50:00+05:30",
-        scheduledArr: "2026-12-19T04:40:00+05:30",
+        scheduledDep: schedules["trip-hwh-cnb-ndls"].leg1Dep,
+        scheduledArr: schedules["trip-hwh-cnb-ndls"].leg1Arr,
         platform: "PF-02",
       },
       leg2: {
@@ -108,8 +207,8 @@ export function createSeedState(): {
         fromName: "Kanpur Central",
         toCode: "NDLS",
         toName: "New Delhi",
-        scheduledDep: "2026-12-19T06:15:00+05:30",
-        scheduledArr: "2026-12-19T12:25:00+05:30",
+        scheduledDep: schedules["trip-hwh-cnb-ndls"].leg2Dep,
+        scheduledArr: schedules["trip-hwh-cnb-ndls"].leg2Arr,
         platform: "PF-01",
       },
       stationTransferMin: 20,
@@ -126,8 +225,8 @@ export function createSeedState(): {
           trainName: "Gomti Express",
           fromCode: "CNB",
           toCode: "NDLS",
-          scheduledDep: "2026-12-19T07:45:00+05:30",
-          scheduledArr: "2026-12-19T15:00:00+05:30",
+          scheduledDep: schedules["trip-hwh-cnb-ndls"].fallbacks[0].dep,
+          scheduledArr: schedules["trip-hwh-cnb-ndls"].fallbacks[0].arr,
           platform: "PF-04",
           seatClassSummary: "CC / 2S Available",
         },
@@ -136,8 +235,8 @@ export function createSeedState(): {
           trainName: "Vaishali SF Express",
           fromCode: "CNB",
           toCode: "NDLS",
-          scheduledDep: "2026-12-19T09:10:00+05:30",
-          scheduledArr: "2026-12-19T16:15:00+05:30",
+          scheduledDep: schedules["trip-hwh-cnb-ndls"].fallbacks[1].dep,
+          scheduledArr: schedules["trip-hwh-cnb-ndls"].fallbacks[1].arr,
           platform: "PF-05",
           seatClassSummary: "3A / SL Available",
         },
@@ -146,8 +245,8 @@ export function createSeedState(): {
           trainName: "Swatantrata Senani Exp",
           fromCode: "CNB",
           toCode: "NDLS",
-          scheduledDep: "2026-12-19T11:25:00+05:30",
-          scheduledArr: "2026-12-19T18:45:00+05:30",
+          scheduledDep: schedules["trip-hwh-cnb-ndls"].fallbacks[2].dep,
+          scheduledArr: schedules["trip-hwh-cnb-ndls"].fallbacks[2].arr,
           platform: "PF-03",
           seatClassSummary: "2A / 3A Available",
         },
@@ -166,8 +265,8 @@ export function createSeedState(): {
         fromName: "Lucknow Charbagh",
         toCode: "MB",
         toName: "Moradabad Jn",
-        scheduledDep: "2026-12-18T22:00:00+05:30",
-        scheduledArr: "2026-12-19T03:25:00+05:30",
+        scheduledDep: schedules["trip-lko-mb-dec"].leg1Dep,
+        scheduledArr: schedules["trip-lko-mb-dec"].leg1Arr,
         platform: "PF-03",
       },
       leg2: {
@@ -177,8 +276,8 @@ export function createSeedState(): {
         fromName: "Moradabad Jn",
         toCode: "DEC",
         toName: "Delhi Cantt",
-        scheduledDep: "2026-12-19T04:20:00+05:30",
-        scheduledArr: "2026-12-19T10:15:00+05:30",
+        scheduledDep: schedules["trip-lko-mb-dec"].leg2Dep,
+        scheduledArr: schedules["trip-lko-mb-dec"].leg2Arr,
         platform: "PF-02",
       },
       stationTransferMin: 18,
@@ -186,7 +285,7 @@ export function createSeedState(): {
       baselineDelayMin: 65,
       currentDelayMin: 65,
       alertEmail: "ops-dispatch@fogline.in",
-      lastAlertAt: SEED_TIMESTAMP,
+      lastAlertAt: seedTimestamp,
       lastAlertDelayMin: 65,
       alertCount: 1,
       candidateFallbacks: [
@@ -195,8 +294,8 @@ export function createSeedState(): {
           trainName: "Avadh Assam Express",
           fromCode: "MB",
           toCode: "DEC",
-          scheduledDep: "2026-12-19T05:35:00+05:30",
-          scheduledArr: "2026-12-19T11:20:00+05:30",
+          scheduledDep: schedules["trip-lko-mb-dec"].fallbacks[0].dep,
+          scheduledArr: schedules["trip-lko-mb-dec"].fallbacks[0].arr,
           platform: "PF-01",
           seatClassSummary: "2A / 3A / SL Available",
         },
@@ -205,8 +304,8 @@ export function createSeedState(): {
           trainName: "Shramjeevi SF Express",
           fromCode: "MB",
           toCode: "DEC",
-          scheduledDep: "2026-12-19T07:15:00+05:30",
-          scheduledArr: "2026-12-19T12:40:00+05:30",
+          scheduledDep: schedules["trip-lko-mb-dec"].fallbacks[1].dep,
+          scheduledArr: schedules["trip-lko-mb-dec"].fallbacks[1].arr,
           platform: "PF-04",
           seatClassSummary: "3A / SL Available",
         },
@@ -215,8 +314,8 @@ export function createSeedState(): {
           trainName: "Padmavat Express",
           fromCode: "MB",
           toCode: "DEC",
-          scheduledDep: "2026-12-19T08:40:00+05:30",
-          scheduledArr: "2026-12-19T14:10:00+05:30",
+          scheduledDep: schedules["trip-lko-mb-dec"].fallbacks[2].dep,
+          scheduledArr: schedules["trip-lko-mb-dec"].fallbacks[2].arr,
           platform: "PF-02",
           seatClassSummary: "2A / 3A Available",
         },
@@ -230,7 +329,7 @@ export function createSeedState(): {
     const auditTrail: TripRecord["auditTrail"] = [
       {
         id: `evt-seed-eb-${raw.id}`,
-        timestamp: SEED_TIMESTAMP,
+        timestamp: seedTimestamp,
         source: "EventBridge",
         action: "Scheduled 5m Fog Poll",
         detail: `Evaluated ${raw.leg1.trainNumber} -> ${raw.leg2.trainNumber} (+${raw.currentDelayMin}m delay)`,
@@ -238,7 +337,7 @@ export function createSeedState(): {
       },
       {
         id: `evt-seed-ddb-${raw.id}`,
-        timestamp: SEED_TIMESTAMP,
+        timestamp: seedTimestamp,
         source: "DynamoDB",
         action: "PutItem FoglineTrips",
         detail: `netMargin=${evaluation.netMarginMin}m, riskScore=${evaluation.riskScore.toFixed(2)}, status=${evaluation.status}`,
@@ -250,7 +349,7 @@ export function createSeedState(): {
       ...raw,
       evaluation,
       auditTrail,
-      updatedAt: SEED_TIMESTAMP,
+      updatedAt: seedTimestamp,
     };
 
     if (evaluation.status === "MISS_LIKELY") {
@@ -268,12 +367,13 @@ export function createSeedState(): {
         decision,
         previousStatus: "WATCH",
         transport: "SIMULATION SNS",
-        nowIso: SEED_TIMESTAMP,
+        nowIso: seedTimestamp,
       });
+      alertRecord.snsMessageId = "seed-baseline-initial";
       alertLog.push(alertRecord);
       record.auditTrail.unshift({
         id: `evt-seed-sns-${raw.id}`,
-        timestamp: SEED_TIMESTAMP,
+        timestamp: seedTimestamp,
         source: "SNS",
         action: "Published fogline-alerts",
         detail: `Dedup key ${decision.deduplicationKey} -> Fallback ${evaluation.selectedFallback?.trainNumber ?? "NONE"}`,

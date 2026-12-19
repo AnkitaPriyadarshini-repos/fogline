@@ -225,4 +225,16 @@ describe("risk-engine: fallback train picker", () => {
     expect(simulated.status).toBe("MISS_LIKELY");
     expect(simulated.selectedFallback?.trainNumber).toBe("12273");
   });
+
+  it("anchors seeded demo dates relative to the provided reference date", () => {
+    const refDate = new Date("2027-01-14T08:00:00.000Z"); // 13:30 IST on 2027-01-14
+    const { trips } = createSeedState(refDate);
+    expect(trips[0].leg1.trainNumber).toBe("12278");
+    expect(trips[0].leg1.scheduledDep.startsWith("2027-01-14")).toBe(true);
+    expect(trips[1].leg1.trainNumber).toBe("12305");
+    expect(trips[1].leg1.scheduledDep.startsWith("2027-01-13")).toBe(true);
+    expect(trips[1].leg1.scheduledArr.startsWith("2027-01-14")).toBe(true);
+    expect(trips[2].leg1.trainNumber).toBe("12229");
+    expect(trips[2].leg1.scheduledArr.startsWith("2027-01-14")).toBe(true);
+  });
 });

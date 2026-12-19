@@ -4,6 +4,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   BellRing,
   Check,
+  Cpu,
+  Database,
   Play,
   Radio,
   RotateCcw,
@@ -13,9 +15,11 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { formatAuditTimestamp } from "@/lib/format";
 import type {
   AlertDispatchRecord,
   CreateTripInput,
+  ExecutionTrace,
   RiskStatus,
   StoreSnapshot,
   TripRecord,
@@ -76,6 +80,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
   const [archModalOpen, setArchModalOpen] = useState(false);
   const [webhookModalOpen, setWebhookModalOpen] = useState(false);
   const [toast, setToast] = useState<StatusToast | null>(null);
+  const [lastTrace, setLastTrace] = useState<ExecutionTrace | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -209,16 +214,23 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         snapshot: StoreSnapshot;
         trip: TripRecord;
         alertEntry: AlertDispatchRecord | null;
+        executionTrace?: ExecutionTrace;
       };
 
       setSnapshot(data.snapshot);
+      if (data.executionTrace) {
+        setLastTrace(data.executionTrace);
+      }
       if (data.alertEntry) {
+        const msgIdNote = data.alertEntry.snsMessageId
+          ? ` · MessageId ${data.alertEntry.snsMessageId}`
+          : "";
         setToast({
           id: data.alertEntry.id,
           kind: "ALERT",
           title: data.alertEntry.suppressed
-            ? "SNS ALERT DEDUPLICATED (SUPPRESSED)"
-            : `${data.alertEntry.transport} DISPATCHED`,
+            ? "SNS DEDUPLICATED — cooldown active"
+            : `${data.alertEntry.transport} SENT${msgIdNote}`,
           subtitle: `${data.alertEntry.corridorLabel} · ${data.alertEntry.recipientEmail}`,
           detail: data.alertEntry.reason,
           alertEntry: data.alertEntry,
@@ -231,7 +243,11 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
             ? "BASELINE DELAY RESTORED"
             : `SIMULATED +${options.deltaMin ?? 0}M FOG DELAY`,
           subtitle: `${data.trip.corridorLabel} → ${data.trip.evaluation.status}`,
-          detail: `Net margin ${data.trip.evaluation.netMarginMin}m`,
+          detail: `Net margin ${data.trip.evaluation.netMarginMin}m${
+            data.executionTrace
+              ? ` · Lambda ${data.executionTrace.lambda.durationMs}ms · Event ${data.executionTrace.eventId}`
+              : ""
+          }`,
         });
       }
     } catch (err) {
@@ -255,8 +271,12 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         snapshot: StoreSnapshot;
         polledCount: number;
         suppressedCount: number;
+        executionTrace?: ExecutionTrace;
       };
       setSnapshot(data.snapshot);
+      if (data.executionTrace) {
+        setLastTrace(data.executionTrace);
+      }
       setToast({
         id: `eb-poll-${Date.now()}`,
         kind: "INFO",
@@ -288,6 +308,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
       error?: string;
       snapshot?: StoreSnapshot;
       alertEntry?: AlertDispatchRecord | null;
+      executionTrace?: ExecutionTrace;
     };
 
     if (!response.ok || !data.snapshot) {
@@ -295,6 +316,9 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
     }
 
     setSnapshot(data.snapshot);
+    if (data.executionTrace) {
+      setLastTrace(data.executionTrace);
+    }
     if (data.alertEntry) {
       setToast({
         id: data.alertEntry.id,
@@ -323,6 +347,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
       trip?: TripRecord;
       snapshot?: StoreSnapshot;
       alertEntry?: AlertDispatchRecord | null;
+      executionTrace?: ExecutionTrace;
     };
 
     if (!response.ok || !data.snapshot || !data.trip) {
@@ -330,6 +355,9 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
     }
 
     setSnapshot(data.snapshot);
+    if (data.executionTrace) {
+      setLastTrace(data.executionTrace);
+    }
     if (data.alertEntry) {
       setToast({
         id: data.alertEntry.id,
@@ -367,7 +395,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          trainNo: "12802",
+          trainNo: "12278",
           stationCode: "HWH",
           delayMin: 25,
           visibilityMeters: 120,
@@ -377,12 +405,14 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
       const d1 = (await r1.json()) as {
         snapshot?: StoreSnapshot;
         trip?: TripRecord;
+        executionTrace?: ExecutionTrace;
         error?: string;
       };
       if (!r1.ok || !d1.snapshot || !d1.trip) {
         throw new Error(d1.error || "Surge T+0m failed");
       }
       setSnapshot(d1.snapshot);
+      if (d1.executionTrace) setLastTrace(d1.executionTrace);
       setSurgeChips([
         {
           step: "T+0m",
@@ -400,7 +430,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          trainNo: "12802",
+          trainNo: "12278",
           stationCode: "HWH",
           delayMin: 55,
           visibilityMeters: 65,
@@ -411,12 +441,14 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         snapshot?: StoreSnapshot;
         trip?: TripRecord;
         alertEntry?: AlertDispatchRecord | null;
+        executionTrace?: ExecutionTrace;
         error?: string;
       };
       if (!r2.ok || !d2.snapshot || !d2.trip) {
         throw new Error(d2.error || "Surge T+15m failed");
       }
       setSnapshot(d2.snapshot);
+      if (d2.executionTrace) setLastTrace(d2.executionTrace);
       const alertsAfterStep2 = d2.trip.alertCount;
       setSurgeChips([
         {
@@ -439,12 +471,24 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
       const d3 = (await r3.json()) as {
         snapshot?: StoreSnapshot;
         suppressedCount?: number;
+        executionTrace?: ExecutionTrace;
         error?: string;
       };
       if (!r3.ok || !d3.snapshot) {
         throw new Error(d3.error || "Surge T+30m poll failed");
       }
       setSnapshot(d3.snapshot);
+      if (d3.executionTrace) {
+        setLastTrace({
+          ...d3.executionTrace,
+          sns: d2.executionTrace?.sns.messageId
+            ? {
+                ...d3.executionTrace.sns,
+                messageId: d2.executionTrace.sns.messageId,
+              }
+            : d3.executionTrace.sns,
+        });
+      }
       const bbsFinal = d3.snapshot.trips.find(
         (t) => t.id === "trip-bbs-hwh-ndls"
       );
@@ -560,7 +604,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
                   {snapshot.mode} · {snapshot.region}
                 </span>
                 <span>
-                  FORMULA: (LEG2_DEP − (LEG1_ARR + DELAY)) − TRANSFER − PERSONAL
+                  Backend: Live AWS (DynamoDB + EventBridge + Lambda + SNS) | Train &amp; Fog Feed: Simulated telemetry
                 </span>
               </div>
 
@@ -639,6 +683,90 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
           trips={snapshot.trips}
           onOpenAlertLog={() => setAlertLogOpen(true)}
         />
+
+        {/* Real Pipeline Execution Trace Panel (appears immediately on trigger) */}
+        {lastTrace && (
+          <div
+            aria-live="polite"
+            className="mt-3 rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2.5 font-mono text-[11px] shadow-sm"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded bg-[#0B1220] px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                  EXECUTION TRACE · {lastTrace.operation}
+                </span>
+                <span className="tabular-nums text-slate-700">
+                  EVENT ID: <strong className="text-[#0F172A]">{lastTrace.eventId}</strong>
+                </span>
+                {lastTrace.corridorLabel && (
+                  <span className="text-slate-500">· {lastTrace.corridorLabel}</span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setLastTrace(null)}
+                aria-label="Dismiss execution trace"
+                className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1.5">
+                <Database className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                <div className="min-w-0 truncate tabular-nums text-[10px]">
+                  <div className="font-bold text-[#0F172A]">
+                    DynamoDB {lastTrace.dynamoDb.status}: {lastTrace.dynamoDb.tableName}
+                  </div>
+                  <div className="text-slate-600">
+                    {formatAuditTimestamp(lastTrace.dynamoDb.timestamp)} IST
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1.5">
+                <Cpu className="h-3.5 w-3.5 shrink-0 text-[#4F46E5]" />
+                <div className="min-w-0 truncate tabular-nums text-[10px]">
+                  <div className="font-bold text-[#0F172A]">
+                    Lambda: {lastTrace.lambda.durationMs}ms{" "}
+                    {lastTrace.lambda.invoked
+                      ? `(HTTP ${lastTrace.lambda.statusCode ?? 200})`
+                      : "(local eval)"}
+                  </div>
+                  <div className="truncate text-slate-600">
+                    {lastTrace.lambda.functionName}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1.5">
+                <BellRing
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    lastTrace.sns.status === "SENT"
+                      ? "text-[#DC2626]"
+                      : lastTrace.sns.status === "DEDUPLICATED"
+                        ? "text-[#D97706]"
+                        : "text-slate-400"
+                  }`}
+                />
+                <div className="min-w-0 truncate tabular-nums text-[10px]">
+                  <div className="font-bold text-[#0F172A]">
+                    SNS:{" "}
+                    {lastTrace.sns.status === "DEDUPLICATED"
+                      ? "DEDUPLICATED — cooldown active"
+                      : lastTrace.sns.status}
+                  </div>
+                  <div className="truncate text-slate-600">
+                    {lastTrace.sns.messageId
+                      ? `MessageId: ${lastTrace.sns.messageId}`
+                      : lastTrace.sns.deduplicationReason ?? "No SNS triggered"}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Interactive Live Fog Corridor Schematic Strip */}
         <div className="mt-4">
@@ -842,9 +970,11 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
               {toast.detail}
             </p>
             {toast.alertEntry && (
-              <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 font-mono text-[10px]">
-                <span className="text-slate-600">
-                  KEY: {toast.alertEntry.deduplicationKey}
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 font-mono text-[10px]">
+                <span className="truncate text-slate-600 tabular-nums">
+                  {toast.alertEntry.snsMessageId
+                    ? `SNS MessageId: ${toast.alertEntry.snsMessageId}`
+                    : `KEY: ${toast.alertEntry.deduplicationKey}`}
                 </span>
                 <button
                   type="button"
@@ -854,7 +984,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
                   }}
                   className="font-bold text-[#4F46E5] underline underline-offset-4"
                 >
-                  INSPECT PAYLOAD →
+                  VIEW SNS →
                 </button>
               </div>
             )}

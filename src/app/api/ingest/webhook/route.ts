@@ -64,6 +64,7 @@ export async function POST(request: Request) {
         matchedTripId: result.trip.id,
         trip: result.trip,
         alertEntry: result.alertEntry,
+        executionTrace: result.executionTrace,
         snapshot,
       },
       { status: 200 }
