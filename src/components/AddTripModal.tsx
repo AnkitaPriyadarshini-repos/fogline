@@ -251,7 +251,7 @@ export function AddTripModal({ open, onClose, onCreate }: AddTripModalProps) {
                     rows={3}
                     value={pnrText}
                     onChange={(e) => setPnrText(e.target.value)}
-                    placeholder="Paste IRCTC SMS or booking text (e.g. IRCTC PNR:2419857310 | Leg1: 12393 Sampoorna Kranti PNBE-CNB Dep 19-Dec 19:25 Arr 20-Dec 02:20 | Leg2: 12003 ...)"
+                    placeholder="Paste IRCTC SMS or booking text (e.g. IRCTC PNR:2419857310 | Leg1: 12393 Sampoorna Kranti PNBE-CNB Dep 19-Dec 19:25 Arr 20-Dec 02:20 | Leg2: 12033 ...)"
                     className="w-full rounded-lg border border-[#C7D2FE] bg-white p-2.5 font-mono text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#4F46E5] focus:outline-none"
                   />
 

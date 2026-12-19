@@ -249,7 +249,7 @@ export function parsePnrSmsText(rawText: string): ParsedPnrResult {
 
   if (extracted.length === 0) {
     throw new Error(
-      "Could not detect a 5-digit Indian Railways train number (e.g. 12393, 12003)."
+      "Could not detect a 5-digit Indian Railways train number (e.g. 12393, 12033)."
     );
   }
 
@@ -260,10 +260,10 @@ export function parsePnrSmsText(rawText: string): ParsedPnrResult {
     // Construct a sensible connecting Leg 2 if only 1 leg was pasted
     const leg1ArrMs = Date.parse(leg1.arrIso);
     const leg2DepIso = new Date(leg1ArrMs + 75 * 60_000).toISOString();
-    const leg2ArrIso = new Date(leg1ArrMs + 435 * 60_000).toISOString();
+    const leg2ArrIso = new Date(leg1ArrMs + 395 * 60_000).toISOString();
     leg2 = {
-      trainNumber: "12003",
-      trainName: "Swarna Shatabdi",
+      trainNumber: "12033",
+      trainName: "Kanpur Shatabdi",
       fromCode: leg1.toCode,
       toCode: leg1.toCode === "NDLS" ? "DEC" : "NDLS",
       depIso: leg2DepIso,

@@ -324,26 +324,49 @@ function hydrateAlertLogFromTrips(
   currentLog: AlertDispatchRecord[],
   transport: "AWS SNS" | "SIMULATION SNS"
 ): AlertDispatchRecord[] {
-  const logByTrip = new Map<string, AlertDispatchRecord[]>();
-  for (const entry of currentLog) {
-    const arr = logByTrip.get(entry.tripId) ?? [];
-    arr.push(sanitizeAlertForPublic(entry));
-    logByTrip.set(entry.tripId, arr);
-  }
-
-  const reconciled: AlertDispatchRecord[] = [...currentLog.map(sanitizeAlertForPublic)];
+  let reconciled: AlertDispatchRecord[] = currentLog.map(sanitizeAlertForPublic);
 
   for (const trip of trips) {
-    const existingForTrip = logByTrip.get(trip.id) ?? [];
-    const sentCount = existingForTrip.filter((e) => !e.suppressed).length;
+    const publishedSnsEvt =
+      trip.auditTrail.find(
+        (e) => e.source === "SNS" && /MessageId:\s*([^\s|]+)/i.test(e.detail)
+      ) ??
+      trip.auditTrail.find(
+        (e) =>
+          e.source === "SNS" &&
+          e.status === "ALERT" &&
+          !e.id.startsWith("evt-seed-sns-") &&
+          !e.action.includes("DEMO_SEED")
+      );
+    const snsEvt = publishedSnsEvt ?? trip.auditTrail.find((e) => e.source === "SNS");
+    const msgMatch = snsEvt?.detail.match(/MessageId:\s*([^\s|]+)/i);
+    const hasRealMessageId = Boolean(msgMatch?.[1]);
 
-    if (trip.alertCount > sentCount || (trip.alertCount > 0 && existingForTrip.length === 0)) {
-      const snsEvt = trip.auditTrail.find((e) => e.source === "SNS");
+    if (hasRealMessageId) {
+      reconciled = reconciled.filter(
+        (e) =>
+          !(
+            e.tripId === trip.id &&
+            (e.transport === "DEMO_SEED" || Boolean(e.isSeeded))
+          )
+      );
+    }
+
+    const existingForTrip = reconciled.filter((e) => e.tripId === trip.id);
+    const sentRealCount = existingForTrip.filter(
+      (e) => !e.suppressed && e.transport !== "DEMO_SEED" && !e.isSeeded
+    ).length;
+
+    if (
+      (hasRealMessageId && sentRealCount === 0) ||
+      trip.alertCount > existingForTrip.filter((e) => !e.suppressed).length ||
+      (trip.alertCount > 0 && existingForTrip.length === 0)
+    ) {
       const isSeededEvent =
-        Boolean(snsEvt?.id.startsWith("evt-seed-sns-")) ||
-        snsEvt?.action.includes("DEMO_SEED") ||
-        (trip.id === "trip-lko-mb-dec" && !snsEvt?.detail.includes("MessageId:"));
-      const msgMatch = snsEvt?.detail.match(/MessageId:\s*([^\s|]+)/i);
+        !hasRealMessageId &&
+        (Boolean(snsEvt?.id.startsWith("evt-seed-sns-")) ||
+          Boolean(snsEvt?.action.includes("DEMO_SEED")) ||
+          trip.id === "trip-lko-mb-dec");
       const decision = evaluateAlertDeduplication({
         tripId: trip.id,
         previousStatus: "WATCH",
@@ -358,7 +381,7 @@ function hydrateAlertLogFromTrips(
         decision,
         previousStatus: "WATCH",
         transport: isSeededEvent ? "DEMO_SEED" : transport,
-        nowIso: trip.lastAlertAt ?? trip.updatedAt,
+        nowIso: publishedSnsEvt?.timestamp ?? trip.lastAlertAt ?? trip.updatedAt,
       });
       built.recipientEmail = SANDBOX_RECIPIENT_PLACEHOLDER;
       if (isSeededEvent) {
@@ -366,9 +389,11 @@ function hydrateAlertLogFromTrips(
         built.snsMessageId = undefined;
         built.dedupeMethod = "DEMO_SEED · baseline fixture";
       } else {
+        built.isSeeded = false;
         built.snsMessageId = msgMatch?.[1];
+        built.dedupeMethod = "DynamoDB conditional lock (acquired)";
       }
-      reconciled.push(built);
+      reconciled.unshift(built);
     }
   }
 
