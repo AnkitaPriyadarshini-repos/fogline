@@ -32,10 +32,20 @@ export async function acquireDynamoDbSnsPublishCap(params: {
   capPerHour?: number;
   nowIso: string;
   nowSec?: number;
-}): Promise<{ allowed: boolean; capStatus: string }> {
+}): Promise<{
+  allowed: boolean;
+  capStatus: string;
+  resetAt: string;
+  retryAfterSec: number;
+}> {
   const cap = params.capPerHour ?? DEFAULT_SNS_HOURLY_CAP;
   const capId = getSnsHourlyCapId(params.nowIso);
-  const nowSec = params.nowSec ?? Math.floor(Date.now() / 1000);
+  const parsedNowMs = Date.parse(params.nowIso);
+  const baseNowMs = Number.isNaN(parsedNowMs) ? Date.now() : parsedNowMs;
+  const nowSec = params.nowSec ?? Math.floor(baseNowMs / 1000);
+  const nextHourMs = (Math.floor(baseNowMs / 3600_000) + 1) * 3600_000;
+  const resetAt = new Date(nextHourMs).toISOString();
+  const retryAfterSec = Math.max(1, Math.ceil((nextHourMs - baseNowMs) / 1000));
 
   if (params.client && params.tableName) {
     try {
@@ -59,6 +69,8 @@ export async function acquireDynamoDbSnsPublishCap(params: {
       return {
         allowed: true,
         capStatus: `SNS hourly cap slot acquired (<${cap}/hr)`,
+        resetAt,
+        retryAfterSec,
       };
     } catch (err) {
       const errName = err instanceof Error ? err.name : "";
@@ -70,6 +82,8 @@ export async function acquireDynamoDbSnsPublishCap(params: {
         return {
           allowed: false,
           capStatus: `CAP_EXCEEDED — hourly SNS publish cap (${cap}/hr) reached`,
+          resetAt,
+          retryAfterSec,
         };
       }
       // Fall through to in-memory cap on transient DynamoDB error
@@ -82,12 +96,16 @@ export async function acquireDynamoDbSnsPublishCap(params: {
     return {
       allowed: false,
       capStatus: `CAP_EXCEEDED — hourly SNS publish cap (${cap}/hr) reached`,
+      resetAt,
+      retryAfterSec,
     };
   }
   mem.set(capId, prev + 1);
   return {
     allowed: true,
     capStatus: `SNS hourly cap slot acquired (${prev + 1}/${cap} this hr)`,
+    resetAt,
+    retryAfterSec,
   };
 }
 

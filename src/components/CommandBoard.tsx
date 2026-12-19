@@ -6,6 +6,7 @@ import {
   Check,
   Cpu,
   Database,
+  HelpCircle,
   Play,
   Radio,
   RotateCcw,
@@ -81,6 +82,7 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [archModalOpen, setArchModalOpen] = useState(false);
   const [webhookModalOpen, setWebhookModalOpen] = useState(false);
+  const [demoHelpOpen, setDemoHelpOpen] = useState(false);
   const [toast, setToast] = useState<StatusToast | null>(null);
   const [lastTrace, setLastTrace] = useState<ExecutionTrace | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -222,12 +224,28 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
         const errPayload = (await response.json().catch(() => ({}))) as {
           error?: string;
           rateLimited?: boolean;
+          capReached?: boolean;
+          resetAt?: string;
+          snapshot?: StoreSnapshot;
+          executionTrace?: ExecutionTrace;
+          alertEntry?: AlertDispatchRecord | null;
         };
-        if (response.status === 429 || errPayload.rateLimited) {
-          throw new Error(
+        if (errPayload.snapshot) setSnapshot(errPayload.snapshot);
+        if (errPayload.executionTrace) setLastTrace(errPayload.executionTrace);
+        if (response.status === 429 || errPayload.rateLimited || errPayload.capReached) {
+          const msg =
             errPayload.error ||
-              "Demo publish cap / rate limit reached (max 8 actions/min & 10 SNS alerts/hr). Retry shortly."
-          );
+            "Demo alert cap reached. Alerts resume shortly.";
+          setToast({
+            id: `cap-${Date.now()}`,
+            kind: "ALERT",
+            title: "DEMO ALERT CAP REACHED",
+            subtitle: msg,
+            detail:
+              "Global 10/hr SNS cap or 8/min burst limit active; risk math & dashboard state still updated.",
+            alertEntry: errPayload.alertEntry ?? undefined,
+          });
+          throw new Error(msg);
         }
         throw new Error(errPayload.error || `Simulation failed (${response.status})`);
       }
@@ -303,10 +321,17 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
           rateLimited?: boolean;
         };
         if (response.status === 429 || errPayload.rateLimited) {
-          throw new Error(
+          const msg =
             errPayload.error ||
-              "Demo publish cap / rate limit reached (max 8 actions/min & 10 SNS alerts/hr). Retry shortly."
-          );
+            "Demo alert cap reached. Alerts resume shortly.";
+          setToast({
+            id: `poll-cap-${Date.now()}`,
+            kind: "ALERT",
+            title: "DEMO ALERT CAP REACHED",
+            subtitle: msg,
+            detail: "8/min UI action limit reached to prevent burst polling.",
+          });
+          throw new Error(msg);
         }
         throw new Error(errPayload.error || `EventBridge poll failed (${response.status})`);
       }
@@ -670,8 +695,49 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
             </p>
           </div>
 
-          {/* Segmented Passenger | AWS Ops Toggle */}
-          <div className="flex items-center gap-2">
+          {/* Demo Controls Help Tooltip + Segmented Passenger | AWS Ops Toggle */}
+          <div className="relative flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setDemoHelpOpen((prev) => !prev)}
+              aria-expanded={demoHelpOpen}
+              title="Demo controls: global 10/hr SNS alert cap and rotating UI token abuse friction"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-1.5 font-mono text-[11px] font-semibold text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:text-[#0F172A]"
+            >
+              <HelpCircle className="h-3.5 w-3.5 text-[#4F46E5]" />
+              <span>Demo controls</span>
+            </button>
+
+            {demoHelpOpen && (
+              <div
+                role="dialog"
+                aria-label="Demo controls and limits"
+                className="absolute right-0 top-11 z-40 w-80 rounded-xl border border-[#C7D2FE] bg-white p-3.5 text-xs text-slate-700 shadow-xl"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+                  <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#0F172A]">
+                    Demo Controls &amp; Limits
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDemoHelpOpen(false)}
+                    className="rounded p-0.5 text-slate-400 hover:text-slate-700"
+                    aria-label="Close demo controls help"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <ul className="mt-2 space-y-1.5 text-[11px] leading-relaxed">
+                  <li>
+                    <strong>Global SNS cap (10/hr):</strong> Sandbox emails are capped at 10 dispatches/hour across all visitors via DynamoDB (<code className="font-mono">429</code> + <code className="font-mono">Retry-After</code> when reached).
+                  </li>
+                  <li>
+                    <strong>Rotating UI token (abuse friction):</strong> Dashboard triggers attach a short-lived SSR <code className="font-mono">X-Fogline-Ui-Token</code> + 8/min burst limit as abuse friction, not authentication. External webhook ingestion requires <code className="font-mono">X-Fogline-Signature</code> HMAC-SHA256.
+                  </li>
+                </ul>
+              </div>
+            )}
+
             <div
               role="group"
               aria-label="Console view mode"

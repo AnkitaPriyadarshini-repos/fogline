@@ -1,5 +1,46 @@
 import { UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { createHash } from "node:crypto";
+import { NextResponse } from "next/server";
+
+export function formatCapResumeIst(resetAtIso: string): string {
+  const dt = new Date(resetAtIso);
+  if (Number.isNaN(dt.getTime())) return "soon";
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(dt);
+}
+
+export function buildCapLimit429Response(params: {
+  retryAfterSec: number;
+  resetAt?: string;
+  kind: "rate" | "cap";
+  extraBody?: Record<string, unknown>;
+}): NextResponse {
+  const retryAfterSec = Math.max(1, Math.round(params.retryAfterSec));
+  const resetAt =
+    params.resetAt ?? new Date(Date.now() + retryAfterSec * 1000).toISOString();
+  const resumeHhMm = formatCapResumeIst(resetAt);
+
+  return NextResponse.json(
+    {
+      ...(params.extraBody ?? {}),
+      error: `Demo alert cap reached. Alerts resume at ${resumeHhMm} IST`,
+      rateLimited: params.kind === "rate",
+      capReached: params.kind === "cap",
+      resetAt,
+      retryAfterSec,
+    },
+    {
+      status: 429,
+      headers: {
+        "Retry-After": String(retryAfterSec),
+      },
+    }
+  );
+}
 
 export interface DynamoUpdateSender {
   send: (command: UpdateCommand) => Promise<unknown>;

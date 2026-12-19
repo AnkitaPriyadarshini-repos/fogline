@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { buildCapLimit429Response } from "@/lib/rate-limit";
 import { enforceRouteRateLimit, reanchorScenarioClock } from "@/lib/store";
 import { verifyMutatingRequest } from "@/lib/webhook-auth";
 
@@ -34,17 +35,10 @@ export async function POST(request: Request) {
       limitPerMinute: 8,
     });
     if (!rate.allowed) {
-      return NextResponse.json(
-        {
-          error: `Demo alert cap reached. Alerts resume at ${new Date(Date.now() + rate.retryAfterSec * 1000).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false })} IST`,
-          rateLimited: true,
-          resetAt: new Date(Date.now() + rate.retryAfterSec * 1000).toISOString(),
-        },
-        {
-          status: 429,
-          headers: { "Retry-After": String(rate.retryAfterSec) },
-        }
-      );
+      return buildCapLimit429Response({
+        retryAfterSec: rate.retryAfterSec,
+        kind: "rate",
+      });
     }
 
     const result = await reanchorScenarioClock();

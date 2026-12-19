@@ -1,12 +1,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { computeHmacSha256Hex, mintUiActionToken } from "@/lib/webhook-auth";
 
-const { enforceRouteRateLimitMock } = vi.hoisted(() => ({
+const {
+  enforceRouteRateLimitMock,
+  simulateTripDelayMock,
+  ingestExternalWebhookMock,
+} = vi.hoisted(() => ({
   enforceRouteRateLimitMock: vi.fn(async () => ({
     allowed: true,
     retryAfterSec: 60,
     limit: 8,
     remaining: 7,
+  })),
+  simulateTripDelayMock: vi.fn(async () => ({
+    trip: { id: "trip-bbs-hwh-ndls" },
+    alertEntry: null as { suppressed: boolean; reason: string } | null,
+    mode: "AWS LIVE",
+    publishCapReached: false,
+    resetAt: undefined as string | undefined,
+    retryAfterSec: undefined as number | undefined,
+  })),
+  ingestExternalWebhookMock: vi.fn(async () => ({
+    source: "NTES",
+    mode: "AWS LIVE",
+    trip: { id: "trip-bbs-hwh-ndls" },
+    alertEntry: null as { suppressed: boolean; reason: string } | null,
+    publishCapReached: false,
+    resetAt: undefined as string | undefined,
+    retryAfterSec: undefined as number | undefined,
   })),
 }));
 
@@ -15,31 +36,28 @@ vi.mock("@/lib/store", () => ({
   pollAllViaEventBridge: vi.fn(async () => ({
     polledCount: 3,
     suppressedCount: 0,
-    snapshot: { mode: "AWS LIVE", region: "ap-southeast-2", count: 3, trips: [], alertLog: [], lastPolledAt: "2026-12-19T15:00:00.000Z" },
+    snapshot: { mode: "AWS LIVE", region: "ap-southeast-2", count: 3, trips: [], alertLog: [], scenarioAnchoredAt: "2026-12-19T15:00:00.000Z", lastPolledAt: "2026-12-19T15:00:00.000Z" },
   })),
-  simulateTripDelay: vi.fn(async () => ({
-    trip: { id: "trip-bbs-hwh-ndls" },
-    alertEntry: null,
-    mode: "AWS LIVE",
-  })),
+  simulateTripDelay: simulateTripDelayMock,
   getStoreSnapshot: vi.fn(async () => ({
     mode: "AWS LIVE",
     region: "ap-southeast-2",
     count: 3,
     trips: [],
     alertLog: [],
+    scenarioAnchoredAt: "2026-12-19T15:00:00.000Z",
     lastPolledAt: "2026-12-19T15:00:00.000Z",
   })),
-  createTrip: vi.fn(async () => ({ trip: { id: "trip-custom" }, mode: "AWS LIVE" })),
-  ingestExternalWebhook: vi.fn(async () => ({
-    source: "NTES",
-    mode: "AWS LIVE",
-    trip: { id: "trip-bbs-hwh-ndls" },
-    alertEntry: null,
+  createTrip: vi.fn(async () => ({ trip: { id: "trip-custom" }, mode: "AWS LIVE", publishCapReached: false })),
+  ingestExternalWebhook: ingestExternalWebhookMock,
+  reanchorScenarioClock: vi.fn(async () => ({
+    scenarioAnchoredAt: "2026-12-19T15:00:00.000Z",
+    snapshot: { mode: "AWS LIVE", region: "ap-southeast-2", count: 3, trips: [], alertLog: [], scenarioAnchoredAt: "2026-12-19T15:00:00.000Z", lastPolledAt: "2026-12-19T15:00:00.000Z" },
   })),
 }));
 
 import { POST as pollPOST } from "../poll/route";
+import { POST as reanchorPOST } from "../reanchor/route";
 import { POST as simulatePOST } from "../simulate/route";
 import { POST as tripsPOST } from "../trips/route";
 import { POST as webhookPOST } from "../webhook/route";
@@ -134,7 +152,7 @@ describe("mutating API routes fail closed with 401 on unsigned POST", () => {
     expect(whWithUiToken.status).toBe(401);
   });
 
-  it("returns 429 Too Many Requests when rate limit is exceeded", async () => {
+  it("returns 429 Too Many Requests with Retry-After header and resetAt body on rate limit or SNS publish cap", async () => {
     enforceRouteRateLimitMock.mockResolvedValueOnce({
       allowed: false,
       retryAfterSec: 45,
@@ -151,5 +169,45 @@ describe("mutating API routes fail closed with 401 on unsigned POST", () => {
     );
     expect(pollLimited.status).toBe(429);
     expect(pollLimited.headers.get("Retry-After")).toBe("45");
+    const pollBody = (await pollLimited.json()) as { error: string; resetAt: string; rateLimited: boolean };
+    expect(pollBody.error).toMatch(/^Demo alert cap reached\. Alerts resume at \d{2}:\d{2} IST$/);
+    expect(Number.isNaN(Date.parse(pollBody.resetAt))).toBe(false);
+    expect(pollBody.rateLimited).toBe(true);
+
+    // Unsigned /api/reanchor also fails closed (401), valid UI token returns 200
+    const unauthReanchor = await reanchorPOST(
+      new Request("http://localhost/api/reanchor", { method: "POST", body: "{}" })
+    );
+    expect(unauthReanchor.status).toBe(401);
+
+    // Hourly SNS publish cap (10/hr) returns 429 with Retry-After + resetAt + message
+    simulateTripDelayMock.mockResolvedValueOnce({
+      trip: { id: "trip-bbs-hwh-ndls" },
+      alertEntry: { suppressed: true, reason: "CAP_EXCEEDED" },
+      mode: "AWS LIVE",
+      publishCapReached: true,
+      resetAt: "2026-12-19T18:00:00.000Z",
+      retryAfterSec: 1200,
+    });
+    const capRes = await simulatePOST(
+      new Request("http://localhost/api/simulate", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Fogline-Ui-Token": uiToken,
+        },
+        body: JSON.stringify({ tripId: "trip-bbs-hwh-ndls", deltaMin: 45 }),
+      })
+    );
+    expect(capRes.status).toBe(429);
+    expect(capRes.headers.get("Retry-After")).toBe("1200");
+    const capBody = (await capRes.json()) as {
+      error: string;
+      resetAt: string;
+      capReached: boolean;
+    };
+    expect(capBody.error).toBe("Demo alert cap reached. Alerts resume at 23:30 IST");
+    expect(capBody.resetAt).toBe("2026-12-19T18:00:00.000Z");
+    expect(capBody.capReached).toBe(true);
   });
 });

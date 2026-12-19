@@ -849,6 +849,9 @@ export async function createTrip(input: CreateTripInput): Promise<{
   mode: BackendMode;
   alertEntry: AlertDispatchRecord | null;
   executionTrace: ExecutionTrace;
+  publishCapReached?: boolean;
+  resetAt?: string;
+  retryAfterSec?: number;
 }> {
   const aws = resolveAwsConfig();
   const mem = getMemoryStore();
@@ -960,6 +963,9 @@ export async function createTrip(input: CreateTripInput): Promise<{
 
   let ddbWritten = false;
   let snsMessageId: string | undefined;
+  let publishCapReached = false;
+  let capResetAt: string | undefined;
+  let capRetryAfterSec: number | undefined;
 
   if (aws.tableName && hasUsableAwsCredentials()) {
     try {
@@ -971,6 +977,9 @@ export async function createTrip(input: CreateTripInput): Promise<{
           nowIso,
         });
         if (!capRes.allowed) {
+          publishCapReached = true;
+          capResetAt = capRes.resetAt;
+          capRetryAfterSec = capRes.retryAfterSec;
           alertEntry.suppressed = true;
           alertEntry.reason = capRes.capStatus;
           alertEntry.dedupeMethod = capRes.capStatus;
@@ -1016,6 +1025,9 @@ export async function createTrip(input: CreateTripInput): Promise<{
   if (alertEntry && !alertEntry.suppressed && !alertEntry.snsMessageId) {
     const capRes = await acquireDynamoDbSnsPublishCap({ nowIso });
     if (!capRes.allowed) {
+      publishCapReached = true;
+      capResetAt = capRes.resetAt;
+      capRetryAfterSec = capRes.retryAfterSec;
       alertEntry.suppressed = true;
       alertEntry.reason = capRes.capStatus;
       trip = {
@@ -1074,6 +1086,9 @@ export async function createTrip(input: CreateTripInput): Promise<{
     mode,
     alertEntry: alertEntry ? sanitizeAlertForPublic(alertEntry) : null,
     executionTrace: sanitizeTrace(executionTrace),
+    publishCapReached,
+    resetAt: capResetAt,
+    retryAfterSec: capRetryAfterSec,
   };
 }
 
@@ -1086,6 +1101,9 @@ export async function simulateTripDelay(params: {
   alertEntry: AlertDispatchRecord | null;
   mode: BackendMode;
   executionTrace: ExecutionTrace;
+  publishCapReached?: boolean;
+  resetAt?: string;
+  retryAfterSec?: number;
 }> {
   const aws = resolveAwsConfig();
   const mem = getMemoryStore();
@@ -1160,6 +1178,9 @@ export async function simulateTripDelay(params: {
 
         let snsMessageId: string | undefined;
         let dedupeLockStatus: string | undefined;
+        let publishCapReached = false;
+        let capResetAt: string | undefined;
+        let capRetryAfterSec: number | undefined;
 
         if (params.reset) {
           await releaseDynamoDbDedupeLock({
@@ -1190,6 +1211,9 @@ export async function simulateTripDelay(params: {
                 nowIso,
               });
               if (!capRes.allowed) {
+                publishCapReached = true;
+                capResetAt = capRes.resetAt;
+                capRetryAfterSec = capRes.retryAfterSec;
                 alertEntry.suppressed = true;
                 alertEntry.reason = capRes.capStatus;
                 alertEntry.dedupeMethod = capRes.capStatus;
@@ -1307,6 +1331,9 @@ export async function simulateTripDelay(params: {
           alertEntry: alertEntry ? sanitizeAlertForPublic(alertEntry) : null,
           mode: "AWS LIVE",
           executionTrace: sanitizeTrace(executionTrace),
+          publishCapReached,
+          resetAt: capResetAt,
+          retryAfterSec: capRetryAfterSec,
         };
       }
     } catch (error) {
@@ -1333,9 +1360,15 @@ export async function simulateTripDelay(params: {
   );
 
   let snsMessageId: string | undefined;
+  let publishCapReached = false;
+  let capResetAt: string | undefined;
+  let capRetryAfterSec: number | undefined;
   if (alertEntry && !alertEntry.suppressed) {
     const capRes = await acquireDynamoDbSnsPublishCap({ nowIso });
     if (!capRes.allowed) {
+      publishCapReached = true;
+      capResetAt = capRes.resetAt;
+      capRetryAfterSec = capRes.retryAfterSec;
       alertEntry.suppressed = true;
       alertEntry.reason = capRes.capStatus;
       alertEntry.dedupeMethod = capRes.capStatus;
@@ -1403,6 +1436,9 @@ export async function simulateTripDelay(params: {
     alertEntry: alertEntry ? sanitizeAlertForPublic(alertEntry) : null,
     mode: "SIMULATION FALLBACK",
     executionTrace: sanitizeTrace(executionTrace),
+    publishCapReached,
+    resetAt: capResetAt,
+    retryAfterSec: capRetryAfterSec,
   };
 }
 
@@ -1721,6 +1757,9 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
   mode: BackendMode;
   source: IngestionSource;
   executionTrace: ExecutionTrace;
+  publishCapReached?: boolean;
+  resetAt?: string;
+  retryAfterSec?: number;
 }> {
   const aws = resolveAwsConfig();
   const mem = getMemoryStore();
@@ -1896,6 +1935,9 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
 
       let snsMessageId: string | undefined;
       let dedupeLockStatus: string | undefined;
+      let publishCapReached = false;
+      let capResetAt: string | undefined;
+      let capRetryAfterSec: number | undefined;
 
       if (shouldPublishSns && alertEntry) {
         const lockRes = await acquireDynamoDbDedupeLock({
@@ -1916,6 +1958,9 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
             nowIso,
           });
           if (!capRes.allowed) {
+            publishCapReached = true;
+            capResetAt = capRes.resetAt;
+            capRetryAfterSec = capRes.retryAfterSec;
             alertEntry.suppressed = true;
             alertEntry.reason = capRes.capStatus;
             alertEntry.dedupeMethod = capRes.capStatus;
@@ -2032,6 +2077,9 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
         mode: "AWS LIVE",
         source,
         executionTrace: sanitizeTrace(executionTrace),
+        publishCapReached,
+        resetAt: capResetAt,
+        retryAfterSec: capRetryAfterSec,
       };
     } catch (error) {
       if (
@@ -2058,9 +2106,15 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
   const simStart = performance.now();
   const { updatedTrip, alertEntry } = buildUpdatedTrip(target, "SIMULATION SNS");
   let snsMessageId: string | undefined;
+  let publishCapReached = false;
+  let capResetAt: string | undefined;
+  let capRetryAfterSec: number | undefined;
   if (alertEntry && !alertEntry.suppressed) {
     const capRes = await acquireDynamoDbSnsPublishCap({ nowIso });
     if (!capRes.allowed) {
+      publishCapReached = true;
+      capResetAt = capRes.resetAt;
+      capRetryAfterSec = capRes.retryAfterSec;
       alertEntry.suppressed = true;
       alertEntry.reason = capRes.capStatus;
       alertEntry.dedupeMethod = capRes.capStatus;
@@ -2098,6 +2152,9 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
     alertEntry: alertEntry ? sanitizeAlertForPublic(alertEntry) : null,
     mode: "SIMULATION FALLBACK",
     source,
+    publishCapReached,
+    resetAt: capResetAt,
+    retryAfterSec: capRetryAfterSec,
     executionTrace: sanitizeTrace({
       eventId,
       operation: "WEBHOOK",

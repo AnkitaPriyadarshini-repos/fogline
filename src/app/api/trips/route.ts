@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { buildCapLimit429Response } from "@/lib/rate-limit";
 import {
   createTrip,
   enforceRouteRateLimit,
@@ -66,16 +67,10 @@ export async function POST(request: Request) {
       limitPerMinute: 8,
     });
     if (!rate.allowed) {
-      return NextResponse.json(
-        {
-          error: `Rate limit exceeded (max ${rate.limit} mutating calls/min). Retry in ${rate.retryAfterSec}s.`,
-          rateLimited: true,
-        },
-        {
-          status: 429,
-          headers: { "Retry-After": String(rate.retryAfterSec) },
-        }
-      );
+      return buildCapLimit429Response({
+        retryAfterSec: rate.retryAfterSec,
+        kind: "rate",
+      });
     }
 
     let body: Partial<CreateTripInput>;
@@ -141,6 +136,18 @@ export async function POST(request: Request) {
     });
 
     const snapshot = await getStoreSnapshot();
+
+    if (result.publishCapReached) {
+      return buildCapLimit429Response({
+        retryAfterSec: result.retryAfterSec ?? 3600,
+        resetAt: result.resetAt,
+        kind: "cap",
+        extraBody: {
+          ...result,
+          snapshot,
+        },
+      });
+    }
 
     return NextResponse.json(
       {

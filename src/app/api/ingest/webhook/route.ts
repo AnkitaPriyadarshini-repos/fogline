@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { buildCapLimit429Response } from "@/lib/rate-limit";
 import {
   enforceRouteRateLimit,
   getStoreSnapshot,
@@ -49,16 +50,10 @@ export async function POST(request: Request) {
       limitPerMinute: 20,
     });
     if (!rate.allowed) {
-      return NextResponse.json(
-        {
-          error: `Webhook rate limit exceeded (max ${rate.limit} calls/min). Retry in ${rate.retryAfterSec}s.`,
-          rateLimited: true,
-        },
-        {
-          status: 429,
-          headers: { "Retry-After": String(rate.retryAfterSec) },
-        }
-      );
+      return buildCapLimit429Response({
+        retryAfterSec: rate.retryAfterSec,
+        kind: "rate",
+      });
     }
 
     let body: WebhookBody;
@@ -105,6 +100,25 @@ export async function POST(request: Request) {
     });
 
     const snapshot = await getStoreSnapshot();
+
+    if (result.publishCapReached) {
+      return buildCapLimit429Response({
+        retryAfterSec: result.retryAfterSec ?? 3600,
+        resetAt: result.resetAt,
+        kind: "cap",
+        extraBody: {
+          ok: false,
+          source: result.source,
+          mode: result.mode,
+          webhookAuth: auth.webhookAuth,
+          matchedTripId: result.trip.id,
+          trip: result.trip,
+          alertEntry: result.alertEntry,
+          executionTrace: result.executionTrace,
+          snapshot,
+        },
+      });
+    }
 
     return NextResponse.json(
       {
