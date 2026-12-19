@@ -560,6 +560,10 @@ export function TripCard({
                 fallback={evaluation.selectedFallback}
                 transferCode={trip.leg1.toCode}
                 stationTransferMin={trip.stationTransferMin}
+                corridorLabel={trip.corridorLabel}
+                leg1TrainNumber={trip.leg1.trainNumber}
+                leg1TrainName={trip.leg1.trainName}
+                currentDelayMin={trip.currentDelayMin}
               />
             </motion.div>
           )}

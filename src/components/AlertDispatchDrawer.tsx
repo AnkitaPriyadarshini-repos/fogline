@@ -1,7 +1,15 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { BellRing, CheckCircle2, Globe, MessageSquare, ShieldCheck, X } from "lucide-react";
+import {
+  BellRing,
+  CheckCircle2,
+  Globe,
+  MessageCircle,
+  MessageSquare,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   ALERT_CHANNELS,
@@ -11,6 +19,7 @@ import {
   type AlertLanguage,
 } from "@/lib/alert-localization";
 import { formatAuditTimestamp } from "@/lib/format";
+import { buildWhatsAppShareUrl } from "@/lib/ics-export";
 import type { AlertDispatchRecord } from "@/lib/types";
 
 interface AlertDispatchDrawerProps {
@@ -207,6 +216,19 @@ export function AlertDispatchDrawer({
                           <pre className="mt-1.5 whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-slate-700">
                             {localized.body}
                           </pre>
+                          <div className="mt-2.5 flex justify-end border-t border-slate-200/70 pt-2">
+                            <a
+                              href={buildWhatsAppShareUrl(
+                                `${localized.header}\n${localized.body}`
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-mono text-[10px] font-bold text-emerald-800 hover:bg-emerald-100"
+                            >
+                              <MessageCircle className="h-3 w-3 text-emerald-600" />
+                              Send via WhatsApp
+                            </a>
+                          </div>
                         </div>
                       )}
                     </div>

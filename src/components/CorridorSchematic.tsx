@@ -1,8 +1,10 @@
 "use client";
 
-import { ArrowRight, CloudFog, Radio } from "lucide-react";
+import { ArrowRight, CloudFog, MapPin, Radio, Route } from "lucide-react";
+import { useState } from "react";
 import { formatSignedMinutes } from "@/lib/format";
 import type { RiskStatus, TripRecord } from "@/lib/types";
+import { IndiaFogMap } from "./IndiaFogMap";
 
 interface CorridorSchematicProps {
   trips: TripRecord[];
@@ -52,6 +54,8 @@ export function CorridorSchematic({
   activeTripId,
   onSelectTrip,
 }: CorridorSchematicProps) {
+  const [mode, setMode] = useState<"SCHEMATIC" | "MAP">("SCHEMATIC");
+
   if (trips.length === 0) return null;
 
   return (
@@ -70,116 +74,157 @@ export function CorridorSchematic({
           <Radio className="h-3.5 w-3.5 text-[#F59E0B]" />
           <span>Live Corridor Fog Schematic</span>
         </div>
-        <span className="font-mono text-[10px] text-slate-400">
-          CLICK ANY CORRIDOR TO FOCUS
-        </span>
-      </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        {trips.map((trip) => {
-          const st = NODE_STYLES[trip.evaluation.status];
-          const isSelected = activeTripId === trip.id;
-          const isDelayed = trip.currentDelayMin > 0;
+        <div className="flex items-center gap-3">
+          <span className="hidden font-mono text-[10px] text-slate-400 sm:inline">
+            CLICK ANY CORRIDOR TO FOCUS
+          </span>
 
-          return (
+          {/* Compact Schematic | India Map Toggle */}
+          <div
+            role="group"
+            aria-label="Corridor visualization mode"
+            className="inline-flex rounded-lg border border-white/15 bg-white/5 p-0.5 font-mono text-[10px]"
+          >
             <button
-              key={trip.id}
               type="button"
-              onClick={() => onSelectTrip(trip.id)}
-              className={`group relative overflow-hidden rounded-xl border p-3.5 text-left transition-all hover:border-white/30 hover:bg-white/[0.07] active:scale-[0.99] ${
-                isSelected
-                  ? "border-[#4F46E5] bg-white/[0.09] ring-1 ring-[#4F46E5]/60"
-                  : "border-white/10 bg-white/[0.04]"
+              onClick={() => setMode("SCHEMATIC")}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold transition-colors ${
+                mode === "SCHEMATIC"
+                  ? "bg-white text-[#0B1220]"
+                  : "text-slate-300 hover:text-white"
               }`}
             >
-              {/* Subtle radial fog mist glow behind delayed junction */}
-              {isDelayed && (
-                <div
-                  className={`pointer-events-none absolute left-1/2 top-1/2 h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl ${st.fogAura}`}
-                  aria-hidden="true"
-                />
-              )}
-
-              <div className="relative flex items-center justify-between gap-2">
-                <span className="font-mono text-xs font-bold tracking-tight text-white">
-                  {trip.corridorLabel}
-                </span>
-                <span
-                  className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold ${st.badge}`}
-                >
-                  {trip.evaluation.status}
-                </span>
-              </div>
-
-              {/* Connected Rail Schematic Line */}
-              <div className="relative my-3.5 flex items-center gap-2">
-                <div className="flex flex-col items-start">
-                  <span className="h-2 w-2 rounded-full bg-slate-300" />
-                  <span className="mt-1 font-mono text-[10px] font-semibold text-slate-300">
-                    {trip.leg1.fromCode}
-                  </span>
-                </div>
-
-                <div
-                  className={`h-[2px] flex-1 bg-gradient-to-r ${st.line}`}
-                />
-
-                {/* Junction Transfer Dot with Soft Fog Halo */}
-                <div className="relative flex flex-col items-center">
-                  <div className="relative flex items-center justify-center">
-                    {trip.evaluation.status === "MISS_LIKELY" && (
-                      <span
-                        className="absolute -inset-2.5 animate-ping rounded-full bg-rose-500/40"
-                        aria-hidden="true"
-                      />
-                    )}
-                    {isDelayed && (
-                      <span
-                        className={`absolute -inset-2 rounded-full blur-sm ${st.fogAura}`}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span
-                      className={`relative h-3 w-3 rounded-full border ${st.dot} ${st.glow}`}
-                    />
-                  </div>
-                  <span
-                    className={`mt-1 inline-flex items-center gap-1 font-mono text-[10px] font-bold ${st.text}`}
-                  >
-                    {isDelayed && <CloudFog className="h-2.5 w-2.5" />}
-                    {trip.leg1.toCode}
-                  </span>
-                </div>
-
-                <div
-                  className={`h-[2px] flex-1 bg-gradient-to-r ${st.line}`}
-                />
-
-                <div className="flex flex-col items-end">
-                  <span className="h-2 w-2 rounded-full bg-slate-300" />
-                  <span className="mt-1 font-mono text-[10px] font-semibold text-slate-300">
-                    {trip.leg2.toCode}
-                  </span>
-                </div>
-              </div>
-
-              <div className="relative flex items-center justify-between font-mono text-[10px] text-slate-400">
-                <span className="inline-flex items-center gap-1">
-                  {trip.leg1.trainNumber}
-                  <ArrowRight className="h-2.5 w-2.5 text-slate-500" />
-                  {trip.evaluation.selectedFallback
-                    ? `${trip.evaluation.selectedFallback.trainNumber} (ALT)`
-                    : trip.leg2.trainNumber}
-                </span>
-                <span className={`font-semibold ${st.text}`}>
-                  +{trip.currentDelayMin}m · MARGIN{" "}
-                  {formatSignedMinutes(trip.evaluation.netMarginMin)}
-                </span>
-              </div>
+              <Route className="h-3 w-3" />
+              Schematic
             </button>
-          );
-        })}
+            <button
+              type="button"
+              onClick={() => setMode("MAP")}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold transition-colors ${
+                mode === "MAP"
+                  ? "bg-white text-[#0B1220]"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <MapPin className="h-3 w-3" />
+              India Map
+            </button>
+          </div>
+        </div>
       </div>
+
+      {mode === "MAP" ? (
+        <IndiaFogMap
+          trips={trips}
+          activeTripId={activeTripId}
+          onSelectTrip={onSelectTrip}
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          {trips.map((trip) => {
+            const st = NODE_STYLES[trip.evaluation.status];
+            const isSelected = activeTripId === trip.id;
+            const isDelayed = trip.currentDelayMin > 0;
+
+            return (
+              <button
+                key={trip.id}
+                type="button"
+                onClick={() => onSelectTrip(trip.id)}
+                className={`group relative overflow-hidden rounded-xl border p-3.5 text-left transition-all hover:border-white/30 hover:bg-white/[0.07] active:scale-[0.99] ${
+                  isSelected
+                    ? "border-[#4F46E5] bg-white/[0.09] ring-1 ring-[#4F46E5]/60"
+                    : "border-white/10 bg-white/[0.04]"
+                }`}
+              >
+                {isDelayed && (
+                  <div
+                    className={`pointer-events-none absolute left-1/2 top-1/2 h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl ${st.fogAura}`}
+                    aria-hidden="true"
+                  />
+                )}
+
+                <div className="relative flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-bold tracking-tight text-white">
+                    {trip.corridorLabel}
+                  </span>
+                  <span
+                    className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold ${st.badge}`}
+                  >
+                    {trip.evaluation.status}
+                  </span>
+                </div>
+
+                {/* Connected Rail Schematic Line */}
+                <div className="relative my-3.5 flex items-center gap-2">
+                  <div className="flex flex-col items-start">
+                    <span className="h-2 w-2 rounded-full bg-slate-300" />
+                    <span className="mt-1 font-mono text-[10px] font-semibold text-slate-300">
+                      {trip.leg1.fromCode}
+                    </span>
+                  </div>
+
+                  <div
+                    className={`h-[2px] flex-1 bg-gradient-to-r ${st.line}`}
+                  />
+
+                  <div className="relative flex flex-col items-center">
+                    <div className="relative flex items-center justify-center">
+                      {trip.evaluation.status === "MISS_LIKELY" && (
+                        <span
+                          className="absolute -inset-2.5 animate-ping rounded-full bg-rose-500/40"
+                          aria-hidden="true"
+                        />
+                      )}
+                      {isDelayed && (
+                        <span
+                          className={`absolute -inset-2 rounded-full blur-sm ${st.fogAura}`}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span
+                        className={`relative h-3 w-3 rounded-full border ${st.dot} ${st.glow}`}
+                      />
+                    </div>
+                    <span
+                      className={`mt-1 inline-flex items-center gap-1 font-mono text-[10px] font-bold ${st.text}`}
+                    >
+                      {isDelayed && <CloudFog className="h-2.5 w-2.5" />}
+                      {trip.leg1.toCode}
+                    </span>
+                  </div>
+
+                  <div
+                    className={`h-[2px] flex-1 bg-gradient-to-r ${st.line}`}
+                  />
+
+                  <div className="flex flex-col items-end">
+                    <span className="h-2 w-2 rounded-full bg-slate-300" />
+                    <span className="mt-1 font-mono text-[10px] font-semibold text-slate-300">
+                      {trip.leg2.toCode}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="relative flex items-center justify-between font-mono text-[10px] text-slate-400">
+                  <span className="inline-flex items-center gap-1">
+                    {trip.leg1.trainNumber}
+                    <ArrowRight className="h-2.5 w-2.5 text-slate-500" />
+                    {trip.evaluation.selectedFallback
+                      ? `${trip.evaluation.selectedFallback.trainNumber} (ALT)`
+                      : trip.leg2.trainNumber}
+                  </span>
+                  <span className={`font-semibold ${st.text}`}>
+                    +{trip.currentDelayMin}m · MARGIN{" "}
+                    {formatSignedMinutes(trip.evaluation.netMarginMin)}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

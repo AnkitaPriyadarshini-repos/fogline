@@ -6,6 +6,39 @@
 - **Live App (AWS Amplify):** https://main.dy3m6l0h1cobn.amplifyapp.com
 - **Demo Video (<3 min):** `[ADD_YOUTUBE_URL_AFTER_RECORDING]`
 
+### Judges' Fast Verification (`ap-southeast-2`)
+Verify live AWS persistence, NTES webhook ingestion, and IRCTC PNR parsing directly against the deployed endpoint:
+
+```bash
+# 1. Verify AWS LIVE DynamoDB state & runtime diagnostics
+curl -s https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips
+
+# 2. Fire a live NTES fog webhook (+55m delay, 65m dense fog at HWH)
+curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/ingest/webhook \
+  -H "Content-Type: application/json" \
+  -d '{"trainNo":"12802","stationCode":"HWH","delayMin":55,"visibilityMeters":65,"source":"NTES"}'
+
+# 3. Parse an IRCTC PNR SMS into a structured 2-leg corridor
+curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips/parse-pnr \
+  -H "Content-Type: application/json" \
+  -d '{"text":"IRCTC PNR:2419857310 | Leg1: 12393 Sampoorna Kranti PNBE-CNB Dep 19-Dec 19:25 Arr 20-Dec 02:20 | Leg2: 12003 Swarna Shatabdi CNB-NDLS Dep 20-Dec 03:35 Arr 20-Dec 09:40"}'
+```
+
+#### AWS Proof & Test Summary
+| Component | Live Resource / Verification | Status |
+| :--- | :--- | :--- |
+| **Amplify SSR (`WEB_COMPUTE`)** | `dy3m6l0h1cobn` (`ap-southeast-2`, `main` branch) | Live (`AWS LIVE`) |
+| **Amazon DynamoDB** | `FoglineTrips` (`PAY_PER_REQUEST`, seeded & persisted) | Verified |
+| **AWS Lambda** | `risk-evaluator` (`amplify-dy3m6l0h1cobn-mai-riskevaluatorlambdaFAB0A-sk7zzjnC7Sd2`) | Verified |
+| **Amazon EventBridge** | `fogline-5min-fog-poll` (`rate(5 minutes)`, `ENABLED`) | Verified |
+| **Amazon SNS** | `fogline-alerts` (deduplicated transitions & ≥30m escalations) | Verified & Subscribed |
+| **Least-Privilege IAM** | `FoglineAmplifyComputeRole` (`FoglineSSRPolicy` scoped to table, Lambda, topic) | Attached |
+| **Unit Tests (`Vitest`)** | `risk-engine.test.ts` (10), `fog-forecast.test.ts` (5), `pnr-parser.test.ts` (2), `ics-export.test.ts` (2) | **19 / 19 Passing** |
+
+#### Estimated Cost & Scalability (10,000 Monitored Trips / Month)
+- **AWS Free Tier (Hackathon / Demo Scale):** **\$0.00 / month** (8,640 EventBridge invocations/month, DynamoDB on-demand within 25 GB / 200M requests free tier, SNS email within 1,000 free notifications).
+- **10,000 Active Winter Corridors (30-Day Fog Season):** ~\$6–\$14 / month estimated total — DynamoDB `PAY_PER_REQUEST` (~8.6M reads + writes ≈ \$2.50), Lambda `risk-evaluator` (~8,640 batch scans or sharded invocations ≈ \$1.50), EventBridge scheduled rule (\$0.00), SNS email alerts (~\$0.50–\$2.00 depending on alert volume), and Amplify SSR compute usage.
+
 ![Fogline Command Board Screenshot](./docs/screenshot.png)
 
 ---

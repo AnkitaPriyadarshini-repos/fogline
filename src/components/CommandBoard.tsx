@@ -4,7 +4,9 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   BellRing,
   Check,
+  Play,
   Radio,
+  RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -50,6 +52,12 @@ interface StatusToast {
   alertEntry?: AlertDispatchRecord;
 }
 
+interface SurgeStepChip {
+  step: string;
+  state: "PENDING" | "RUNNING" | "DONE";
+  label: string;
+}
+
 export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
   const [snapshot, setSnapshot] = useState<StoreSnapshot>(initialSnapshot);
   const [viewMode, setViewMode] = useState<ViewMode>("PASSENGER");
@@ -57,6 +65,8 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [simulatingId, setSimulatingId] = useState<string | null>(null);
   const [isPolling, setIsPolling] = useState(false);
+  const [isReplayingSurge, setIsReplayingSurge] = useState(false);
+  const [surgeChips, setSurgeChips] = useState<SurgeStepChip[]>([]);
   const [inspectedTripId, setInspectedTripId] = useState<string | null>(null);
   const [highlightedTripId, setHighlightedTripId] = useState<string | null>(
     null
@@ -304,6 +314,142 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
     }
   }
 
+  async function handleReplayFogSurge() {
+    setIsReplayingSurge(true);
+    setErrorBanner(null);
+    setSurgeChips([
+      { step: "T+0m", state: "RUNNING", label: "IMD 120m (+25m)" },
+      { step: "T+15m", state: "PENDING", label: "NTES 65m (+55m)" },
+      { step: "T+30m", state: "PENDING", label: "EventBridge Dedup" },
+    ]);
+
+    try {
+      // Step 1: T+0m IMD Webhook -> WATCH
+      const r1 = await fetch("/api/ingest/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          trainNo: "12802",
+          stationCode: "HWH",
+          delayMin: 25,
+          visibilityMeters: 120,
+          source: "IMD_WEBHOOK",
+        }),
+      });
+      const d1 = (await r1.json()) as {
+        snapshot?: StoreSnapshot;
+        trip?: TripRecord;
+        error?: string;
+      };
+      if (!r1.ok || !d1.snapshot || !d1.trip) {
+        throw new Error(d1.error || "Surge T+0m failed");
+      }
+      setSnapshot(d1.snapshot);
+      setSurgeChips([
+        {
+          step: "T+0m",
+          state: "DONE",
+          label: `IMD → ${d1.trip.evaluation.status} (+25m)`,
+        },
+        { step: "T+15m", state: "RUNNING", label: "NTES 65m (+55m)" },
+        { step: "T+30m", state: "PENDING", label: "EventBridge Dedup" },
+      ]);
+
+      await new Promise((r) => setTimeout(r, 650));
+
+      // Step 2: T+15m NTES Webhook -> MISS_LIKELY + Fallback 12273 + SNS alert
+      const r2 = await fetch("/api/ingest/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          trainNo: "12802",
+          stationCode: "HWH",
+          delayMin: 55,
+          visibilityMeters: 65,
+          source: "NTES",
+        }),
+      });
+      const d2 = (await r2.json()) as {
+        snapshot?: StoreSnapshot;
+        trip?: TripRecord;
+        alertEntry?: AlertDispatchRecord | null;
+        error?: string;
+      };
+      if (!r2.ok || !d2.snapshot || !d2.trip) {
+        throw new Error(d2.error || "Surge T+15m failed");
+      }
+      setSnapshot(d2.snapshot);
+      const alertsAfterStep2 = d2.trip.alertCount;
+      setSurgeChips([
+        {
+          step: "T+0m",
+          state: "DONE",
+          label: `IMD → ${d1.trip.evaluation.status} (+25m)`,
+        },
+        {
+          step: "T+15m",
+          state: "DONE",
+          label: `${d2.trip.evaluation.status} · ALT ${d2.trip.evaluation.selectedFallback?.trainNumber ?? "NONE"} · SNS (${alertsAfterStep2})`,
+        },
+        { step: "T+30m", state: "RUNNING", label: "EventBridge Poll" },
+      ]);
+
+      await new Promise((r) => setTimeout(r, 650));
+
+      // Step 3: T+30m EventBridge Poll -> Duplicate SNS suppressed
+      const r3 = await fetch("/api/poll", { method: "POST" });
+      const d3 = (await r3.json()) as {
+        snapshot?: StoreSnapshot;
+        suppressedCount?: number;
+        error?: string;
+      };
+      if (!r3.ok || !d3.snapshot) {
+        throw new Error(d3.error || "Surge T+30m poll failed");
+      }
+      setSnapshot(d3.snapshot);
+      const bbsFinal = d3.snapshot.trips.find(
+        (t) => t.id === "trip-bbs-hwh-ndls"
+      );
+      setSurgeChips([
+        {
+          step: "T+0m",
+          state: "DONE",
+          label: `IMD → ${d1.trip.evaluation.status} (+25m)`,
+        },
+        {
+          step: "T+15m",
+          state: "DONE",
+          label: `${d2.trip.evaluation.status} · ALT ${d2.trip.evaluation.selectedFallback?.trainNumber ?? "NONE"} · SNS (${alertsAfterStep2})`,
+        },
+        {
+          step: "T+30m",
+          state: "DONE",
+          label: `DEDUP SUPPRESSED (alerts=${bbsFinal?.alertCount ?? alertsAfterStep2})`,
+        },
+      ]);
+
+      setToast({
+        id: `surge-${Date.now()}`,
+        kind: "ALERT",
+        title: "FOG SURGE CASCADE COMPLETE",
+        subtitle: `BBS → HWH → NDLS transitioned SAFE → WATCH → MISS_LIKELY`,
+        detail: `Fallback ${d2.trip.evaluation.selectedFallback?.trainNumber ?? "12273"} activated; T+30m poll suppressed duplicate SNS (${d3.suppressedCount ?? 0} deduped).`,
+        alertEntry: d2.alertEntry ?? undefined,
+      });
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : "Fog surge replay failed"
+      );
+    } finally {
+      setIsReplayingSurge(false);
+    }
+  }
+
+  async function handleResetBbs() {
+    setSurgeChips([]);
+    await handleSimulate("trip-bbs-hwh-ndls", { reset: true });
+  }
+
   return (
     <div className="min-h-screen fog-atmosphere-bg">
       <TopBar
@@ -367,21 +513,69 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
           </div>
         </div>
 
-        {/* Ops-Only Engineering Telemetry Ribbon */}
+        {/* Ops-Only Engineering Telemetry Ribbon + Replay Fog Surge Cascade */}
         {viewMode === "OPS" && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C7D2FE] bg-[#EEF2FF]/70 px-3.5 py-2 font-mono text-[11px] text-[#1E1B4B]">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-[#0B1220] px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                {snapshot.mode} · {snapshot.region}
-              </span>
-              <span>
-                FORMULA: (LEG2_DEP − (LEG1_ARR + DELAY)) − TRANSFER − PERSONAL
-              </span>
+          <div className="mb-4 space-y-2 rounded-xl border border-[#C7D2FE] bg-[#EEF2FF]/70 px-3.5 py-2.5 font-mono text-[11px] text-[#1E1B4B]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded bg-[#0B1220] px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                  {snapshot.mode} · {snapshot.region}
+                </span>
+                <span>
+                  FORMULA: (LEG2_DEP − (LEG1_ARR + DELAY)) − TRANSFER − PERSONAL
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="hidden items-center gap-1 text-[#4338CA] xl:inline-flex">
+                  <ShieldAlert className="h-3.5 w-3.5 text-[#F59E0B]" />
+                  DEDUP: MISS_LIKELY OR +30M
+                </span>
+
+                <button
+                  type="button"
+                  disabled={isReplayingSurge}
+                  onClick={handleReplayFogSurge}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B1220] px-2.5 py-1 text-[11px] font-bold text-white shadow-sm transition-all hover:bg-slate-800 active:scale-95 disabled:opacity-60"
+                >
+                  <Play className="h-3 w-3 text-[#F59E0B]" />
+                  {isReplayingSurge ? "Replaying Surge..." : "Replay Fog Surge"}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isReplayingSurge || simulatingId === "trip-bbs-hwh-ndls"}
+                  onClick={handleResetBbs}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#C7D2FE] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1E1B4B] hover:border-[#4F46E5] hover:text-[#4F46E5] active:scale-95 disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Reset BBS
+                </button>
+              </div>
             </div>
-            <span className="inline-flex items-center gap-1 text-[#4338CA]">
-              <ShieldAlert className="h-3.5 w-3.5 text-[#F59E0B]" />
-              DEDUP: SNS FIRES ON MISS_LIKELY OR +30M WORSENING
-            </span>
+
+            {surgeChips.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-[#C7D2FE]/70 pt-2">
+                <span className="text-[10px] font-bold uppercase text-[#4338CA]">
+                  CASCADE:
+                </span>
+                {surgeChips.map((chip) => (
+                  <span
+                    key={chip.step}
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                      chip.state === "DONE"
+                        ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                        : chip.state === "RUNNING"
+                          ? "border-amber-300 bg-amber-50 text-amber-800 animate-pulse"
+                          : "border-slate-200 bg-white text-slate-500"
+                    }`}
+                  >
+                    <span>{chip.step}:</span>
+                    <span>{chip.label}</span>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

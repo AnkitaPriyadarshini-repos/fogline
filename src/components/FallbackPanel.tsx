@@ -1,23 +1,40 @@
 "use client";
 
-import { ArrowRight, CheckCircle2, ShieldAlert, Sparkles, TrainFront } from "lucide-react";
+import {
+  ArrowRight,
+  CalendarPlus,
+  CheckCircle2,
+  MessageCircle,
+  ShieldAlert,
+  Sparkles,
+  TrainFront,
+} from "lucide-react";
 import { formatIstTime } from "@/lib/format";
+import { buildFallbackIcs, buildWhatsAppShareUrl } from "@/lib/ics-export";
 import type { SelectedFallback } from "@/lib/types";
 
 interface FallbackPanelProps {
   fallback: SelectedFallback | null;
   transferCode: string;
   stationTransferMin: number;
+  corridorLabel: string;
+  leg1TrainNumber: string;
+  leg1TrainName: string;
+  currentDelayMin: number;
 }
 
 export function FallbackPanel({
   fallback,
   transferCode,
   stationTransferMin,
+  corridorLabel,
+  leg1TrainNumber,
+  leg1TrainName,
+  currentDelayMin,
 }: FallbackPanelProps) {
   if (!fallback) {
     return (
-      <div className="mt-4 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4">
+      <div className="mt-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4">
         <div className="flex items-center gap-2 font-mono text-xs font-bold text-[#DC2626]">
           <ShieldAlert className="h-4 w-4 shrink-0" />
           NO SAME-DAY FALLBACK MEETS ≥ {stationTransferMin + 15}m POST-ARRIVAL CONSTRAINT
@@ -32,6 +49,31 @@ export function FallbackPanel({
       </div>
     );
   }
+
+  function handleDownloadIcs() {
+    if (!fallback) return;
+    const icsContent = buildFallbackIcs({
+      corridorLabel,
+      leg1TrainNumber,
+      currentDelayMin,
+      stationTransferMin,
+      fallback,
+    });
+    const blob = new Blob([icsContent], {
+      type: "text/calendar;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `fogline-${fallback.trainNumber}-${fallback.fromCode}-${fallback.toCode}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  const whatsappMessage = `Fogline Alert: ${leg1TrainNumber} ${leg1TrainName} +${currentDelayMin}m at ${transferCode} — switch to ${fallback.trainNumber} ${fallback.trainName} (Dep ${formatIstTime(fallback.scheduledDep)} IST, +${fallback.connectionMarginMin}m safe margin)`;
+  const whatsappUrl = buildWhatsAppShareUrl(whatsappMessage);
 
   return (
     <div className="mt-3 rounded-xl border border-[#C7D2FE] bg-[#EEF2FF] p-3.5 shadow-sm">
@@ -100,6 +142,28 @@ export function FallbackPanel({
             {fallback.arrivalAfterTransferMin}m POST-ARRIVAL
           </span>
         </div>
+      </div>
+
+      {/* Actionable Recovery Actions: .ics Calendar Export & WhatsApp Deep Link */}
+      <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2 border-t border-[#C7D2FE]/70 pt-2.5">
+        <button
+          type="button"
+          onClick={handleDownloadIcs}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#C7D2FE] bg-white px-2.5 py-1 font-mono text-[11px] font-semibold text-[#1E1B4B] shadow-sm transition-all hover:border-[#4F46E5] hover:text-[#4F46E5] active:scale-95"
+        >
+          <CalendarPlus className="h-3.5 w-3.5 text-[#4F46E5]" />
+          Add to Calendar (.ics)
+        </button>
+
+        <a
+          href={whatsappUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-mono text-[11px] font-semibold text-emerald-800 shadow-sm transition-all hover:border-emerald-500 hover:bg-emerald-100 active:scale-95"
+        >
+          <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+          Share on WhatsApp
+        </a>
       </div>
     </div>
   );
