@@ -180,6 +180,33 @@ describe("mutating API routes fail closed with 401 on unsigned POST", () => {
     );
     expect(unauthReanchor.status).toBe(401);
 
+    // Rate-limited /api/reanchor returns 429 with Retry-After header and resetAt body
+    enforceRouteRateLimitMock.mockResolvedValueOnce({
+      allowed: false,
+      retryAfterSec: 33,
+      limit: 8,
+      remaining: 0,
+    });
+    const reanchorLimited = await reanchorPOST(
+      new Request("http://localhost/api/reanchor", {
+        method: "POST",
+        headers: { "X-Fogline-Ui-Token": uiToken },
+        body: "{}",
+      })
+    );
+    expect(reanchorLimited.status).toBe(429);
+    expect(reanchorLimited.headers.get("Retry-After")).toBe("33");
+    const reanchorLimitedBody = (await reanchorLimited.json()) as {
+      error: string;
+      resetAt: string;
+      rateLimited: boolean;
+    };
+    expect(reanchorLimitedBody.error).toMatch(
+      /^Demo alert cap reached\. Alerts resume at \d{2}:\d{2} IST$/
+    );
+    expect(Number.isNaN(Date.parse(reanchorLimitedBody.resetAt))).toBe(false);
+    expect(reanchorLimitedBody.rateLimited).toBe(true);
+
     // Hourly SNS publish cap (10/hr) returns 429 with Retry-After + resetAt + message
     simulateTripDelayMock.mockResolvedValueOnce({
       trip: { id: "trip-bbs-hwh-ndls" },

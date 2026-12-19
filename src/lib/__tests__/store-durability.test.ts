@@ -368,4 +368,41 @@ describe("store durability: audit-trail eviction, reset semantics, and publish c
     );
     expect(new Set(bbsAlerts.map((a) => a.snsMessageId)).size).toBe(2);
   });
+
+  it("same-cycle reanchor preserves alertCount, alertLog, and cooldown without enabling duplicate alerts", async () => {
+    vi.useFakeTimers();
+    const anchor1 = new Date("2026-12-20T03:00:00.000Z"); // 08:30 IST Dec 20
+    vi.setSystemTime(anchor1);
+    await reanchorScenarioClock(anchor1);
+
+    const sim = await simulateTripDelay({
+      tripId: "trip-bbs-hwh-ndls",
+      deltaMin: 50,
+    });
+    expect(sim.alertEntry?.suppressed).toBe(false);
+    const snapBefore = await getStoreSnapshot();
+    const totalAlertsBefore = snapBefore.alertLog.length;
+    const bbsBefore = snapBefore.trips.find((t) => t.id === "trip-bbs-hwh-ndls")!;
+    expect(bbsBefore.alertCount).toBe(1);
+
+    // Re-anchor 30 minutes later inside the SAME daily cycle
+    const anchor2 = new Date("2026-12-20T03:30:00.000Z"); // 09:00 IST Dec 20
+    vi.setSystemTime(anchor2);
+    const reanchored = await reanchorScenarioClock(anchor2);
+    expect(reanchored.snapshot.alertLog.length).toBe(totalAlertsBefore);
+    const bbsAfter = reanchored.snapshot.trips.find(
+      (t) => t.id === "trip-bbs-hwh-ndls"
+    )!;
+    expect(bbsAfter.alertCount).toBe(1);
+    expect(bbsAfter.lastAlertAt).toBe(bbsBefore.lastAlertAt);
+    expect(bbsAfter.lastAlertDelayMin).toBe(bbsBefore.lastAlertDelayMin);
+
+    // Polling immediately after same-cycle reanchor must NOT fire a duplicate alert
+    const pollAfter = await pollAllViaEventBridge();
+    const bbsPostPoll = pollAfter.snapshot.trips.find(
+      (t) => t.id === "trip-bbs-hwh-ndls"
+    )!;
+    expect(bbsPostPoll.alertCount).toBe(1);
+    expect(pollAfter.snapshot.alertLog.length).toBe(totalAlertsBefore);
+  });
 });
