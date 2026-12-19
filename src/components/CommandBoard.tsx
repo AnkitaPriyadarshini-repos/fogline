@@ -231,21 +231,21 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         onOpenAlertLog={() => setAlertLogOpen(true)}
       />
 
-      <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-[1400px] px-4 py-4 sm:px-6">
         {/* Console Section Header */}
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
           <div>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[#475569]">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-slate-600">
               <span>NORTH &amp; EAST INDIA WINTER FOG OPERATIONS</span>
               <span className="rounded border border-[#F59E0B]/30 bg-[#FFFBEB] px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309]">
                 EVENTBRIDGE · LAMBDA · DYNAMODB · SNS
               </span>
             </div>
-            <h1 className="mt-1 text-xl font-bold tracking-[-0.02em] text-[#0F172A] sm:text-2xl">
+            <h1 className="mt-0.5 text-xl font-bold tracking-[-0.02em] text-[#0F172A] sm:text-2xl">
               Railway Connection Command Board
             </h1>
           </div>
-          <div className="rounded-lg border border-[#E2E8F0] bg-white/80 px-3 py-1.5 font-mono text-[11px] text-[#475569] shadow-sm">
+          <div className="rounded-lg border border-[#E2E8F0] bg-white/90 px-3 py-1 font-mono text-[11px] text-slate-600 shadow-sm">
             FORMULA: (LEG2_DEP − (LEG1_ARR + DELAY)) − TRANSFER − PERSONAL
           </div>
         </div>
@@ -273,7 +273,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         {/* Connection Cards List */}
         <section
           aria-label="Monitored connecting train corridors"
-          className="mt-5 space-y-4"
+          className="mt-3.5 space-y-3.5"
         >
           {filteredTrips.length === 0 ? (
             <div className="rounded-xl border border-[#E2E8F0] bg-white p-8 text-center shadow-[0_1px_3px_rgba(15,23,42,0.06)]">

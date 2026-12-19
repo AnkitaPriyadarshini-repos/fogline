@@ -77,7 +77,7 @@ export function TripCard({
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, ease: "easeOut" }}
-      className="group relative overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(15,23,42,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-[0_8px_24px_-6px_rgba(15,23,42,0.10)]"
+      className="group relative overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
     >
       {/* Left 4px Semantic Status Accent Rail */}
       <div
@@ -85,9 +85,9 @@ export function TripCard({
         aria-hidden="true"
       />
 
-      <div className="p-4 pl-5 sm:p-5 sm:pl-6">
+      <div className="p-3.5 pl-5 sm:p-4 sm:pl-5">
         {/* Card Header Row */}
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
+        <div className="flex flex-wrap items-start justify-between gap-2.5 border-b border-slate-100 pb-2.5">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-mono text-base font-bold tracking-tight text-[#0F172A] sm:text-lg">
@@ -112,7 +112,7 @@ export function TripCard({
                 {trip.fogSeverityMultiplier.toFixed(2)}× VOLATILITY
               </span>
             </div>
-            <p className="mt-1 font-mono text-[11px] text-[#475569]">
+            <p className="mt-0.5 font-mono text-[11px] text-slate-600">
               {trip.corridorTag} · {trip.alertEmail} · ALERTS SENT:{" "}
               <span className="font-semibold text-[#0F172A]">
                 {trip.alertCount}
@@ -123,7 +123,7 @@ export function TripCard({
           {/* Right Metrics & Semantic Status Badge */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-mono text-xs">
-              <span className="text-[#475569]">EFF. BUFFER </span>
+              <span className="text-slate-600">EFF. BUFFER </span>
               <span
                 className="font-bold tabular-nums"
                 style={{ color: style.hex }}
@@ -133,7 +133,7 @@ export function TripCard({
             </div>
 
             <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-mono text-xs">
-              <span className="text-[#475569]">RISK </span>
+              <span className="text-slate-600">RISK </span>
               <span className="font-bold tabular-nums text-[#0F172A]">
                 {evaluation.riskScore.toFixed(2)}
               </span>
@@ -153,11 +153,11 @@ export function TripCard({
         </div>
 
         {/* Interactive Horizontal Journey Progress & Transfer Bar */}
-        <div className="mt-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/80 p-3.5">
+        <div className="mt-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/90 p-3">
           {/* Top Timeline Track: Leg 1 -> Junction Transfer Node -> Leg 2 */}
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:items-center">
+          <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-12 lg:items-center">
             {/* Leg 1 Segment */}
-            <div className="rounded-lg border border-[#E2E8F0] bg-white p-3 lg:col-span-5">
+            <div className="rounded-lg border border-[#E2E8F0] bg-white p-2.5 lg:col-span-5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#0B1220] text-white">
@@ -172,25 +172,25 @@ export function TripCard({
                     </span>
                   </div>
                 </div>
-                <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#475569]">
+                <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
                   {trip.leg1.platform}
                 </span>
               </div>
 
-              <div className="mt-2.5 grid grid-cols-2 gap-3 font-mono">
+              <div className="mt-2 grid grid-cols-2 gap-3 font-mono">
                 <div>
-                  <div className="text-[10px] uppercase text-[#475569]">
+                  <div className="text-[10px] font-medium uppercase text-slate-600">
                     DEP {trip.leg1.fromCode}
                   </div>
                   <div className="text-sm font-bold tabular-nums text-[#0F172A]">
                     {formatIstTime(trip.leg1.scheduledDep)}
                   </div>
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-[10px] text-slate-600">
                     {formatIstDateTime(trip.leg1.scheduledDep)}
                   </div>
                 </div>
                 <div>
-                  <div className="flex items-center gap-1.5 text-[10px] uppercase text-[#475569]">
+                  <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase text-slate-600">
                     <span>ARR {trip.leg1.toCode}</span>
                     {isDelayed && (
                       <span
@@ -220,7 +220,7 @@ export function TripCard({
                       </span>
                     )}
                   </div>
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-[10px] text-slate-600">
                     {isDelayed ? "PROJECTED IST" : "ON SCHEDULE"}
                   </div>
                 </div>
@@ -231,14 +231,24 @@ export function TripCard({
             <div className="flex flex-col items-center justify-center lg:col-span-2">
               <div className="relative flex items-center justify-center">
                 {isDelayed && (
-                  <span
-                    className={`absolute h-10 w-10 animate-ping rounded-full opacity-25 ${
-                      evaluation.status === "MISS_LIKELY"
-                        ? "bg-[#DC2626]"
-                        : "bg-[#D97706]"
-                    }`}
-                    aria-hidden="true"
-                  />
+                  <>
+                    <span
+                      className={`absolute -inset-2 animate-ping rounded-full opacity-25 ${
+                        evaluation.status === "MISS_LIKELY"
+                          ? "bg-[#DC2626]"
+                          : "bg-[#D97706]"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className={`absolute -inset-1.5 rounded-full opacity-30 blur-[2px] ${
+                        evaluation.status === "MISS_LIKELY"
+                          ? "bg-[#DC2626]"
+                          : "bg-[#D97706]"
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </>
                 )}
                 <div
                   className={`relative flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-xs font-bold shadow-sm ${style.softSurface}`}
@@ -249,7 +259,7 @@ export function TripCard({
                 </div>
               </div>
 
-              <div className="mt-2 text-center font-mono text-[10px] text-[#475569]">
+              <div className="mt-1.5 text-center font-mono text-[10px] text-slate-600">
                 <div>XFER {trip.stationTransferMin}m · PERS {trip.personalBufferMin}m</div>
                 <div
                   className="mt-0.5 font-bold"
@@ -261,7 +271,7 @@ export function TripCard({
             </div>
 
             {/* Leg 2 Segment */}
-            <div className="rounded-lg border border-[#E2E8F0] bg-white p-3 lg:col-span-5">
+            <div className="rounded-lg border border-[#E2E8F0] bg-white p-2.5 lg:col-span-5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="flex h-6 w-6 items-center justify-center rounded-md border border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A]">
@@ -276,31 +286,31 @@ export function TripCard({
                     </span>
                   </div>
                 </div>
-                <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#475569]">
+                <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
                   {trip.leg2.platform}
                 </span>
               </div>
 
-              <div className="mt-2.5 grid grid-cols-2 gap-3 font-mono">
+              <div className="mt-2 grid grid-cols-2 gap-3 font-mono">
                 <div>
-                  <div className="text-[10px] uppercase text-[#475569]">
+                  <div className="text-[10px] font-medium uppercase text-slate-600">
                     DEP {trip.leg2.fromCode}
                   </div>
                   <div className="text-sm font-bold tabular-nums text-[#0F172A]">
                     {formatIstTime(trip.leg2.scheduledDep)}
                   </div>
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-[10px] text-slate-600">
                     {formatIstDateTime(trip.leg2.scheduledDep)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] uppercase text-[#475569]">
+                  <div className="text-[10px] font-medium uppercase text-slate-600">
                     ARR {trip.leg2.toCode}
                   </div>
                   <div className="text-sm font-bold tabular-nums text-[#0F172A]">
                     {formatIstTime(trip.leg2.scheduledArr)}
                   </div>
-                  <div className="text-[10px] text-slate-400">
+                  <div className="text-[10px] text-slate-600">
                     {formatIstDateTime(trip.leg2.scheduledArr)}
                   </div>
                 </div>
@@ -309,8 +319,8 @@ export function TripCard({
           </div>
 
           {/* Shaded Buffer Gap Bar — 2-Second Risk Visual */}
-          <div className="mt-3 border-t border-slate-200/80 pt-2.5">
-            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[#475569]">
+          <div className="mt-2.5 border-t border-slate-200/80 pt-2">
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] font-medium text-slate-600">
               <span>
                 TRANSFER WINDOW ({evaluation.scheduledGapMin}m SCHEDULED GAP)
               </span>
@@ -322,7 +332,7 @@ export function TripCard({
                     : `HEALTHY BUFFER: +${evaluation.netMarginMin}m MARGIN`}
               </span>
             </div>
-            <div className="flex h-2.5 w-full overflow-hidden rounded-full border border-[#E2E8F0] bg-slate-100">
+            <div className="flex h-2 w-full overflow-hidden rounded-full border border-[#E2E8F0] bg-slate-100">
               {delayConsumedPct > 0 && (
                 <div
                   className="h-full bg-[#DC2626]/80 transition-all duration-300"
@@ -352,9 +362,9 @@ export function TripCard({
         </div>
 
         {/* Tactile Simulation Controls & Formula Audit Button */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 inline-flex items-center gap-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[#475569]">
+            <span className="mr-1 inline-flex items-center gap-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-600">
               <Zap className="h-3 w-3 text-[#F59E0B]" />
               Simulate Fog Delay:
             </span>
@@ -364,12 +374,12 @@ export function TripCard({
                 type="button"
                 disabled={isSimulating}
                 onClick={() => onSimulate(trip.id, { deltaMin: delta })}
-                className={`rounded-lg border px-2.5 py-1 font-mono text-xs font-semibold shadow-sm transition-all active:scale-[0.96] disabled:opacity-50 ${
+                className={`rounded-lg border px-2.5 py-1 font-mono text-xs font-semibold shadow-sm transition-all hover:-translate-y-px hover:shadow active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5]/30 disabled:opacity-50 ${
                   delta === 90
-                    ? "border-[#FECACA] bg-[#FEF2F2] text-[#DC2626] hover:border-[#DC2626] hover:bg-[#FEE2E2]"
+                    ? "border-red-300 bg-[#FEF2F2] text-[#DC2626] hover:border-[#DC2626] hover:bg-red-100"
                     : delta === 45
-                      ? "border-[#FDE68A] bg-[#FFFBEB] text-[#D97706] hover:border-[#D97706] hover:bg-[#FEF3C7]"
-                      : "border-[#E2E8F0] bg-white text-[#0F172A] hover:border-slate-400 hover:bg-slate-50"
+                      ? "border-amber-300 bg-[#FFFBEB] text-[#D97706] hover:border-[#D97706] hover:bg-amber-100"
+                      : "border-slate-300 bg-white text-[#0F172A] hover:border-slate-500 hover:bg-slate-100"
                 }`}
               >
                 +{delta}m{delta === 90 ? " Fog Delay" : ""}

@@ -34,8 +34,8 @@ export function FallbackPanel({
   }
 
   return (
-    <div className="mt-4 rounded-xl border border-[#C7D2FE] bg-[#EEF2FF] p-4 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#C7D2FE]/80 pb-2.5">
+    <div className="mt-3 rounded-xl border border-[#C7D2FE] bg-[#EEF2FF] p-3.5 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#C7D2FE]/80 pb-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1 rounded-md bg-[#4F46E5] px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-white">
             <Sparkles className="h-3 w-3" />
@@ -51,7 +51,7 @@ export function FallbackPanel({
         </span>
       </div>
 
-      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-center">
+      <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-12 sm:items-center">
         <div className="sm:col-span-5">
           <div className="flex items-center gap-2">
             <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#4F46E5]/15 text-[#4F46E5]">
@@ -75,9 +75,9 @@ export function FallbackPanel({
           </div>
         </div>
 
-        <div className="flex items-center gap-3 rounded-lg border border-[#C7D2FE]/70 bg-white/80 px-3 py-2 font-mono sm:col-span-4">
+        <div className="flex items-center gap-3 rounded-lg border border-[#C7D2FE]/70 bg-white/90 px-3 py-1.5 font-mono sm:col-span-4">
           <div>
-            <div className="text-[10px] uppercase text-slate-500">
+            <div className="text-[10px] font-semibold uppercase text-slate-600">
               DEP {fallback.fromCode}
             </div>
             <div className="text-sm font-bold tabular-nums text-[#0F172A]">
@@ -86,7 +86,7 @@ export function FallbackPanel({
           </div>
           <ArrowRight className="h-3.5 w-3.5 text-[#4F46E5]" />
           <div>
-            <div className="text-[10px] uppercase text-slate-500">
+            <div className="text-[10px] font-semibold uppercase text-slate-600">
               ARR {fallback.toCode}
             </div>
             <div className="text-sm font-bold tabular-nums text-[#0F172A]">

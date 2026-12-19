@@ -48,7 +48,7 @@ export function TopBar({
       {/* Midnight Rail Hero Header Bar */}
       <div className="border-b border-white/10 bg-[#0B1220] text-white">
         <div className="mx-auto max-w-[1400px] px-4 sm:px-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 py-2.5">
             {/* Brand Mark + Live Radar Pulse */}
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-2.5">
@@ -91,7 +91,7 @@ export function TopBar({
                   }`}
                 >
                   <span
-                    className={`h-1.5 w-1.5 rounded-full ${
+                    className={`h-1.5 w-1.5 rounded-full animate-pulse ${
                       isAwsLive ? "bg-emerald-400" : "bg-amber-400"
                     }`}
                   />
@@ -155,7 +155,7 @@ export function TopBar({
 
       {/* Filter Pills + Live Search Toolbar */}
       <div className="border-b border-[#E2E8F0] bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-6">
           <div className="flex flex-wrap items-center gap-2">
             <nav
               aria-label="Filter corridors by status"
@@ -178,7 +178,7 @@ export function TopBar({
                     {item.label}
                     <span
                       className={`tabular-nums ${
-                        active ? "text-slate-300" : "text-slate-400"
+                        active ? "text-slate-300" : "text-slate-600"
                       }`}
                     >
                       {counts[item.key]}
@@ -189,22 +189,22 @@ export function TopBar({
             </nav>
 
             {/* Search Bar */}
-            <div className="relative min-w-[240px] flex-1 sm:w-72 sm:flex-none">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <div className="relative min-w-[260px] flex-1 sm:w-80 sm:flex-none">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
-                placeholder="Search train #, name, or code (HWH, CNB)..."
+                placeholder="Search train #, name, or station..."
                 aria-label="Search corridors by train number, name, or station code"
-                className="w-full rounded-lg border border-[#E2E8F0] bg-white py-1.5 pl-8 pr-7 font-mono text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#4F46E5] focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/15"
+                className="w-full rounded-lg border border-[#E2E8F0] bg-white py-1.5 pl-8 pr-7 font-mono text-xs text-[#0F172A] placeholder:text-slate-500 focus:border-[#4F46E5] focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/15"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => onSearchChange("")}
                   aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>

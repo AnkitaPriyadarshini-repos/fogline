@@ -41,22 +41,38 @@ export function KpiStrip({ trips, onOpenAlertLog }: KpiStripProps) {
         ? "border-l-[#D97706] text-[#D97706]"
         : "border-l-[#059669] text-[#059669]";
 
+  const riskIconPill =
+    missCount > 0
+      ? "bg-red-50 text-red-600"
+      : watchCount > 0
+        ? "bg-amber-50 text-amber-600"
+        : "bg-emerald-50 text-emerald-600";
+
+  const bufferIconPill =
+    avgEffectiveBuffer < 0
+      ? "bg-red-50 text-red-600"
+      : avgEffectiveBuffer < 20
+        ? "bg-amber-50 text-amber-600"
+        : "bg-emerald-50 text-emerald-600";
+
   return (
     <section
       aria-label="Command board key metrics"
-      className="grid grid-cols-2 gap-3.5 lg:grid-cols-4"
+      className="grid grid-cols-2 gap-3 lg:grid-cols-4"
     >
       {/* KPI 1 */}
-      <div className="rounded-xl border border-[#E2E8F0] border-l-4 border-l-[#0B1220] bg-[#FFFFFF] p-4 shadow-[0_1px_3px_rgba(15,23,42,0.06)] transition-all hover:shadow-[0_4px_12px_rgba(15,23,42,0.07)]">
-        <div className="flex items-center justify-between font-mono text-[11px] font-medium uppercase tracking-wider text-[#475569]">
+      <div className="rounded-xl border border-[#E2E8F0] border-l-4 border-l-[#0B1220] bg-[#FFFFFF] p-3.5 shadow-sm transition-shadow hover:shadow-md">
+        <div className="flex items-center justify-between font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-600">
           <span>Active Trips</span>
-          <Activity className="h-4 w-4 text-[#0B1220]" />
+          <span className="rounded-lg bg-slate-100 p-1.5 text-slate-700">
+            <Activity className="h-3.5 w-3.5" />
+          </span>
         </div>
-        <div className="mt-2.5 flex items-baseline justify-between gap-2">
+        <div className="mt-1.5 flex items-baseline justify-between gap-2">
           <span className="font-mono text-2xl font-bold tabular-nums text-[#0F172A]">
             {String(totalMonitored).padStart(2, "0")}
           </span>
-          <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#475569]">
+          <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
             LIVE MONITORED
           </span>
         </div>
@@ -64,17 +80,19 @@ export function KpiStrip({ trips, onOpenAlertLog }: KpiStripProps) {
 
       {/* KPI 2 */}
       <div
-        className={`rounded-xl border border-[#E2E8F0] border-l-4 bg-[#FFFFFF] p-4 shadow-[0_1px_3px_rgba(15,23,42,0.06)] transition-all hover:shadow-[0_4px_12px_rgba(15,23,42,0.07)] ${riskAccent}`}
+        className={`rounded-xl border border-[#E2E8F0] border-l-4 bg-[#FFFFFF] p-3.5 shadow-sm transition-shadow hover:shadow-md ${riskAccent}`}
       >
-        <div className="flex items-center justify-between font-mono text-[11px] font-medium uppercase tracking-wider text-[#475569]">
+        <div className="flex items-center justify-between font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-600">
           <span>At Risk</span>
-          <AlertTriangle className="h-4 w-4" />
+          <span className={`rounded-lg p-1.5 ${riskIconPill}`}>
+            <AlertTriangle className="h-3.5 w-3.5" />
+          </span>
         </div>
-        <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-2">
+        <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2">
           <span className="font-mono text-2xl font-bold tabular-nums">
             {String(atRiskCount).padStart(2, "0")}
           </span>
-          <span className="font-mono text-[11px] text-[#475569]">
+          <span className="font-mono text-[11px] text-slate-600">
             <span className="font-semibold text-[#DC2626]">{missCount} MISS</span>
             {" · "}
             <span className="font-semibold text-[#D97706]">{watchCount} WATCH</span>
@@ -84,17 +102,19 @@ export function KpiStrip({ trips, onOpenAlertLog }: KpiStripProps) {
 
       {/* KPI 3 */}
       <div
-        className={`rounded-xl border border-[#E2E8F0] border-l-4 bg-[#FFFFFF] p-4 shadow-[0_1px_3px_rgba(15,23,42,0.06)] transition-all hover:shadow-[0_4px_12px_rgba(15,23,42,0.07)] ${bufferAccent}`}
+        className={`rounded-xl border border-[#E2E8F0] border-l-4 bg-[#FFFFFF] p-3.5 shadow-sm transition-shadow hover:shadow-md ${bufferAccent}`}
       >
-        <div className="flex items-center justify-between font-mono text-[11px] font-medium uppercase tracking-wider text-[#475569]">
+        <div className="flex items-center justify-between font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-600">
           <span>Avg Eff. Buffer</span>
-          <Clock className="h-4 w-4" />
+          <span className={`rounded-lg p-1.5 ${bufferIconPill}`}>
+            <Clock className="h-3.5 w-3.5" />
+          </span>
         </div>
-        <div className="mt-2.5 flex items-baseline justify-between gap-2">
+        <div className="mt-1.5 flex items-baseline justify-between gap-2">
           <span className="font-mono text-2xl font-bold tabular-nums">
             {formatSignedMinutes(avgEffectiveBuffer)}
           </span>
-          <span className="font-mono text-[10px] text-[#475569]">
+          <span className="font-mono text-[10px] font-semibold text-slate-600">
             POST-TRANSFER
           </span>
         </div>
@@ -104,13 +124,15 @@ export function KpiStrip({ trips, onOpenAlertLog }: KpiStripProps) {
       <button
         type="button"
         onClick={onOpenAlertLog}
-        className="rounded-xl border border-[#E2E8F0] border-l-4 border-l-[#4F46E5] bg-[#FFFFFF] p-4 text-left shadow-[0_1px_3px_rgba(15,23,42,0.06)] transition-all hover:-translate-y-0.5 hover:border-[#C7D2FE] hover:shadow-[0_8px_20px_-6px_rgba(79,70,229,0.18)]"
+        className="rounded-xl border border-[#E2E8F0] border-l-4 border-l-[#4F46E5] bg-[#FFFFFF] p-3.5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-[#C7D2FE] hover:shadow-md"
       >
-        <div className="flex items-center justify-between font-mono text-[11px] font-medium uppercase tracking-wider text-[#475569]">
+        <div className="flex items-center justify-between font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-600">
           <span>Alerts Dispatched</span>
-          <BellRing className="h-4 w-4 text-[#4F46E5]" />
+          <span className="rounded-lg bg-indigo-50 p-1.5 text-indigo-600">
+            <BellRing className="h-3.5 w-3.5" />
+          </span>
         </div>
-        <div className="mt-2.5 flex items-baseline justify-between gap-2">
+        <div className="mt-1.5 flex items-baseline justify-between gap-2">
           <span className="font-mono text-2xl font-bold tabular-nums text-[#0F172A]">
             {String(totalAlertsDispatched).padStart(2, "0")}
           </span>
