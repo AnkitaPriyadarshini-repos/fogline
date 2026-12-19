@@ -7,25 +7,27 @@ import {
 import type { AlertDispatchRecord, TripRecord } from "./types";
 
 const IST_OFFSET_MS = 330 * 60_000;
-const DAY_MS = 86_400_000;
+const MIN_MS = 60_000;
+const FIVE_MIN_MS = 5 * MIN_MS;
 
 /**
- * Format an ISO-8601 +05:30 timestamp relative to the current IST calendar day
- * so seeded hackathon/demo trips always stay current on any viewing date.
+ * Format an ISO-8601 +05:30 timestamp relative to `referenceNow + offsetMinutes`
+ * (rounded to 5-minute intervals) so seeded journeys never look already departed.
  */
-export function buildRelativeIstIso(
-  dayOffset: number,
-  timeHHMM: string,
+export function buildRelativeOffsetIstIso(
+  offsetMinutes: number,
   referenceNow: Date = new Date()
 ): string {
-  const shifted = new Date(
-    referenceNow.getTime() + IST_OFFSET_MS + dayOffset * DAY_MS
-  );
+  const anchorMs =
+    Math.floor(referenceNow.getTime() / FIVE_MIN_MS) * FIVE_MIN_MS;
+  const shifted = new Date(anchorMs + offsetMinutes * MIN_MS + IST_OFFSET_MS);
   const pad = (n: number) => String(n).padStart(2, "0");
   const year = shifted.getUTCFullYear();
   const month = pad(shifted.getUTCMonth() + 1);
   const day = pad(shifted.getUTCDate());
-  return `${year}-${month}-${day}T${timeHHMM}:00+05:30`;
+  const hour = pad(shifted.getUTCHours());
+  const minute = pad(shifted.getUTCMinutes());
+  return `${year}-${month}-${day}T${hour}:${minute}:00+05:30`;
 }
 
 export function getSeedScheduleMap(
@@ -42,62 +44,62 @@ export function getSeedScheduleMap(
 > {
   return {
     "trip-bbs-hwh-ndls": {
-      leg1Dep: buildRelativeIstIso(0, "06:47", referenceNow),
-      leg1Arr: buildRelativeIstIso(0, "15:35", referenceNow),
-      leg2Dep: buildRelativeIstIso(0, "16:50", referenceNow),
-      leg2Arr: buildRelativeIstIso(1, "10:05", referenceNow),
+      leg1Dep: buildRelativeOffsetIstIso(-360, referenceNow),
+      leg1Arr: buildRelativeOffsetIstIso(90, referenceNow),
+      leg2Dep: buildRelativeOffsetIstIso(165, referenceNow),
+      leg2Arr: buildRelativeOffsetIstIso(1200, referenceNow),
       fallbacks: [
         {
-          dep: buildRelativeIstIso(0, "17:45", referenceNow),
-          arr: buildRelativeIstIso(1, "11:25", referenceNow),
+          dep: buildRelativeOffsetIstIso(220, referenceNow),
+          arr: buildRelativeOffsetIstIso(1280, referenceNow),
         },
         {
-          dep: buildRelativeIstIso(0, "19:35", referenceNow),
-          arr: buildRelativeIstIso(1, "17:35", referenceNow),
+          dep: buildRelativeOffsetIstIso(330, referenceNow),
+          arr: buildRelativeOffsetIstIso(1650, referenceNow),
         },
         {
-          dep: buildRelativeIstIso(0, "21:55", referenceNow),
-          arr: buildRelativeIstIso(1, "20:55", referenceNow),
+          dep: buildRelativeOffsetIstIso(470, referenceNow),
+          arr: buildRelativeOffsetIstIso(1850, referenceNow),
         },
       ],
     },
     "trip-hwh-cnb-ndls": {
-      leg1Dep: buildRelativeIstIso(-1, "14:05", referenceNow),
-      leg1Arr: buildRelativeIstIso(0, "04:45", referenceNow),
-      leg2Dep: buildRelativeIstIso(0, "06:20", referenceNow),
-      leg2Arr: buildRelativeIstIso(0, "12:30", referenceNow),
+      leg1Dep: buildRelativeOffsetIstIso(-820, referenceNow),
+      leg1Arr: buildRelativeOffsetIstIso(60, referenceNow),
+      leg2Dep: buildRelativeOffsetIstIso(155, referenceNow),
+      leg2Arr: buildRelativeOffsetIstIso(525, referenceNow),
       fallbacks: [
         {
-          dep: buildRelativeIstIso(0, "07:45", referenceNow),
-          arr: buildRelativeIstIso(0, "15:00", referenceNow),
+          dep: buildRelativeOffsetIstIso(240, referenceNow),
+          arr: buildRelativeOffsetIstIso(675, referenceNow),
         },
         {
-          dep: buildRelativeIstIso(0, "09:10", referenceNow),
-          arr: buildRelativeIstIso(0, "16:15", referenceNow),
+          dep: buildRelativeOffsetIstIso(325, referenceNow),
+          arr: buildRelativeOffsetIstIso(750, referenceNow),
         },
         {
-          dep: buildRelativeIstIso(0, "11:25", referenceNow),
-          arr: buildRelativeIstIso(0, "18:45", referenceNow),
+          dep: buildRelativeOffsetIstIso(460, referenceNow),
+          arr: buildRelativeOffsetIstIso(900, referenceNow),
         },
       ],
     },
     "trip-lko-mb-dec": {
-      leg1Dep: buildRelativeIstIso(-1, "22:00", referenceNow),
-      leg1Arr: buildRelativeIstIso(0, "03:25", referenceNow),
-      leg2Dep: buildRelativeIstIso(0, "04:20", referenceNow),
-      leg2Arr: buildRelativeIstIso(0, "10:15", referenceNow),
+      leg1Dep: buildRelativeOffsetIstIso(-280, referenceNow),
+      leg1Arr: buildRelativeOffsetIstIso(45, referenceNow),
+      leg2Dep: buildRelativeOffsetIstIso(100, referenceNow),
+      leg2Arr: buildRelativeOffsetIstIso(455, referenceNow),
       fallbacks: [
         {
-          dep: buildRelativeIstIso(0, "05:35", referenceNow),
-          arr: buildRelativeIstIso(0, "11:20", referenceNow),
+          dep: buildRelativeOffsetIstIso(175, referenceNow),
+          arr: buildRelativeOffsetIstIso(520, referenceNow),
         },
         {
-          dep: buildRelativeIstIso(0, "07:15", referenceNow),
-          arr: buildRelativeIstIso(0, "12:40", referenceNow),
+          dep: buildRelativeOffsetIstIso(275, referenceNow),
+          arr: buildRelativeOffsetIstIso(600, referenceNow),
         },
         {
-          dep: buildRelativeIstIso(0, "08:40", referenceNow),
-          arr: buildRelativeIstIso(0, "14:10", referenceNow),
+          dep: buildRelativeOffsetIstIso(360, referenceNow),
+          arr: buildRelativeOffsetIstIso(690, referenceNow),
         },
       ],
     },

@@ -514,7 +514,7 @@ export function TripCard({
                   <Eye className="h-3 w-3 text-[#4F46E5]" />
                   {isOpenMeteoLive && trip.liveWeather
                     ? `LIVE · Open-Meteo ${trip.liveWeather.stationCode} (${liveVisText} · ${trip.liveWeather.relativeHumidityPct}% RH)`
-                    : `SCENARIO · ${forecast.visibilityMeters}m Vis`}
+                    : `SCENARIO VISIBILITY (override: ${forecast.visibilityMeters}m)`}
                 </span>
                 <span className="font-semibold text-slate-600">
                   FOG FORECAST:

@@ -76,7 +76,7 @@ export function CorridorSchematic({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-300">
           <Radio className="h-3.5 w-3.5 text-[#F59E0B]" />
-          <span>Live Corridor Fog Schematic</span>
+          <span>Live Monitoring · Scenario Replay</span>
         </div>
 
         <div className="flex items-center gap-3">

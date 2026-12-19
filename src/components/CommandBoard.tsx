@@ -557,7 +557,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
             </h1>
             <p className="mt-0.5 text-xs text-slate-600">
               {viewMode === "PASSENGER"
-                ? "Live transfer risk & automatic fallback trains across North & East India fog corridors."
+                ? "Live AWS monitoring (scenario replay) & automatic fallback trains across North & East India fog corridors."
                 : "Live AWS EventBridge, Lambda, DynamoDB, and deduplicated SNS telemetry."}
             </p>
           </div>

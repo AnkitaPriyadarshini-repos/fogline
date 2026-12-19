@@ -236,5 +236,8 @@ describe("risk-engine: fallback train picker", () => {
     expect(trips[1].leg1.scheduledArr.startsWith("2027-01-14")).toBe(true);
     expect(trips[2].leg1.trainNumber).toBe("12229");
     expect(trips[2].leg1.scheduledArr.startsWith("2027-01-14")).toBe(true);
+    for (const t of trips) {
+      expect(Date.parse(t.leg2.scheduledDep)).toBeGreaterThan(refDate.getTime());
+    }
   });
 });
