@@ -152,7 +152,7 @@ async function processTrip(
 
 export const handler = async (event: LambdaInput) => {
   if (
-    process.env.ENABLE_DLQ_TEST_HOOK === "true" &&
+    process.env.ENABLE_DLQ_TEST === "true" &&
     typeof event === "object" &&
     event !== null &&
     "forceDlqTest" in event &&

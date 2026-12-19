@@ -42,9 +42,6 @@ alertsTopic.grantPublish(backend.riskEvaluator.resources.lambda);
 // Pass table and topic references as Lambda environment variables
 backend.riskEvaluator.addEnvironment("FOGLINE_TRIPS_TABLE", tripsTable.tableName);
 backend.riskEvaluator.addEnvironment("FOGLINE_SNS_TOPIC_ARN", alertsTopic.topicArn);
-if (process.env.ENABLE_DLQ_TEST_HOOK === "true") {
-  backend.riskEvaluator.addEnvironment("ENABLE_DLQ_TEST_HOOK", "true");
-}
 
 // 4. EventBridge Scheduled Rule + SQS Dead-Letter Queue in the Lambda's own stack (avoids cross-stack cycles)
 const evaluatorDlq = new sqs.Queue(functionStack, "FoglineEvaluatorDLQ", {
