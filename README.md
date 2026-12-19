@@ -6,7 +6,7 @@
 - **Live App (AWS Amplify):** https://main.dy3m6l0h1cobn.amplifyapp.com
 - **Demo Video (<3 min):** `[ADD_YOUTUBE_URL_AFTER_RECORDING]`
 
-![Fogline Command Board Screenshot Placeholder](./docs/screenshot-placeholder.png)
+![Fogline Command Board Screenshot](./docs/screenshot.png)
 
 ---
 
