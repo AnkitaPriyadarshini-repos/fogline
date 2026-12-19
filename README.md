@@ -37,7 +37,7 @@ curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips/parse-pnr \
 
 #### Estimated Cost & Scalability (10,000 Monitored Trips / Month)
 - **AWS Free Tier (Hackathon / Demo Scale):** **\$0.00 / month** (8,640 EventBridge invocations/month, DynamoDB on-demand within 25 GB / 200M requests free tier, SNS email within 1,000 free notifications).
-- **10,000 Active Winter Corridors (30-Day Fog Season):** ~\$6–\$14 / month estimated total — DynamoDB `PAY_PER_REQUEST` (~8.6M reads + writes ≈ \$2.50), Lambda `risk-evaluator` (~8,640 batch scans or sharded invocations ≈ \$1.50), EventBridge scheduled rule (\$0.00), SNS email alerts (~\$0.50–\$2.00 depending on alert volume), and Amplify SSR compute usage.
+- **10,000 Active Winter Corridors (30-Day Fog Season):** \$6–\$14 / month estimated total — DynamoDB `PAY_PER_REQUEST` (approx. 8.6M reads + writes, approx. \$2.50), Lambda `risk-evaluator` (approx. 8,640 batch scans or sharded invocations, approx. \$1.50), EventBridge scheduled rule (\$0.00), SNS email alerts (approx. \$0.50–\$2.00 depending on alert volume), and Amplify SSR compute usage.
 
 ![Fogline Command Board Screenshot](./docs/screenshot.png)
 
