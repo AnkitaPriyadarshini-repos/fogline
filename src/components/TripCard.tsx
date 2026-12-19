@@ -19,6 +19,7 @@ import {
 import { useState } from "react";
 import { forecastCorridorFog } from "@/lib/fog-forecast";
 import { formatEscalationLabel, formatIstDateTime, formatIstTime, formatLiveVisibilityCondition, formatSignedMinutes, STATUS_STYLES } from "@/lib/format";
+import { buildTripCardViewModel } from "@/lib/trip-view-model";
 import type { TripRecord } from "@/lib/types";
 import { FallbackPanel } from "./FallbackPanel";
 
@@ -117,6 +118,7 @@ export function TripCard({
   const liveVisText = trip.liveWeather
     ? formatLiveVisibilityCondition(trip.liveWeather.visibilityMeters)
     : formatLiveVisibilityCondition(forecast.visibilityMeters);
+  const viewModel = buildTripCardViewModel(trip);
 
   const humanVerdict = buildHumanVerdict(trip);
   const marginTooltip = `Transfer buffer (${evaluation.scheduledGapMin}m gap − ${trip.stationTransferMin}m transfer − ${trip.personalBufferMin}m personal) minus projected fog delay (${trip.currentDelayMin}m) = ${formatSignedMinutes(evaluation.netMarginMin)} net margin`;
@@ -210,12 +212,10 @@ export function TripCard({
                 }`}
               >
                 <Eye className="h-3 w-3" />
-                {trip.liveWeather?.source === "OPEN_METEO"
-                  ? `LIVE · Open-Meteo (${liveVisText})`
-                  : `FALLBACK · Weather (${liveVisText})`}
+                {viewModel.liveNowLabel}
               </span>
 
-              {/* Distinct Badge 2: Replayable Fog Scenario */}
+              {/* Distinct Badge 2: Scenario Fog Event Time (Explicitly Not Now) */}
               <span
                 title="Replayable winter fog delay scenario evaluated over live AWS infrastructure"
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium tabular-nums ${
@@ -225,13 +225,7 @@ export function TripCard({
                 }`}
               >
                 <CloudFog className="h-3 w-3" />
-                {isScenarioActive
-                  ? `[Scenario] Fog Replay (+${trip.currentDelayMin}m)`
-                  : `[Scenario] ${
-                      trip.fogCorridorLevel === "SEVERE"
-                        ? "Winter Fog Replay"
-                        : "Fog Baseline"
-                    }`}
+                {viewModel.scenarioTimeLabel}
               </span>
 
               {/* Timetable Provenance & Approximate Basis Label */}
@@ -242,7 +236,7 @@ export function TripCard({
                 title="View timetable provenance & verification table (docs/TIMETABLES.md). Times are approximate; confirm on NTES or IRCTC."
                 className="inline-flex items-center rounded-full border border-slate-300 bg-white px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-700 underline-offset-2 hover:border-slate-400 hover:underline"
               >
-                Timetable: {trip.timetableBasis ?? "approximate"}
+                {viewModel.timetableBasisLabel}
               </a>
 
               {trip.timetableLabel && (
@@ -570,10 +564,10 @@ export function TripCard({
                 >
                   <Eye className="h-3 w-3 text-[#4F46E5]" />
                   {isOpenMeteoLive && trip.liveWeather
-                    ? `LIVE · Open-Meteo ${trip.liveWeather.stationCode} (${liveVisText} · ${trip.liveWeather.relativeHumidityPct}% RH)`
+                    ? `Live now · Open-Meteo ${trip.liveWeather.stationCode} (${liveVisText} · ${trip.liveWeather.relativeHumidityPct}% RH)`
                     : trip.visibilityMeters !== undefined
-                      ? `SCENARIO VISIBILITY (override: ${forecast.visibilityMeters}m)`
-                      : `FALLBACK VISIBILITY (${forecast.visibilityMeters}m)`}
+                      ? `Scenario visibility override (${forecast.visibilityMeters}m, not now)`
+                      : `Live now · fallback visibility (${forecast.visibilityMeters}m)`}
                 </span>
                 <span className="font-semibold text-slate-600">
                   Fog heuristic projection:

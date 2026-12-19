@@ -861,6 +861,26 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
           </div>
         )}
 
+        {/* LIVE (now) vs SCENARIO (placed on timetable) Legend */}
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 font-mono text-[11px] text-slate-700 shadow-sm">
+          <span className="font-bold uppercase tracking-wider text-[#0F172A]">
+            Signal Legend:
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-[#059669]" />
+            <span>
+              <strong>LIVE (now)</strong> = real-time Open-Meteo junction visibility/RH
+            </span>
+          </span>
+          <span className="text-slate-300">|</span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-[#4F46E5]" />
+            <span>
+              <strong>SCENARIO (placed on timetable)</strong> = simulated fog delay anchored at the corridor&apos;s scheduled HH:MM IST arrival (not live train status)
+            </span>
+          </span>
+        </div>
+
         {/* Hero Metric Strip */}
         <KpiStrip
           trips={snapshot.trips}
