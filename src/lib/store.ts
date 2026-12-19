@@ -9,6 +9,7 @@ import {
   PutCommand,
   ScanCommand,
 } from "@aws-sdk/lib-dynamodb";
+import runtimeConfigJson from "./amplify-runtime-config.json";
 import {
   buildSnsAlertPayload,
   evaluateAlertDeduplication,
@@ -58,13 +59,22 @@ function getMemoryStore(): MemoryStoreState {
 function readAmplifyCustomOutputs(): Record<string, unknown> | null {
   try {
     const outputsPath = path.join(process.cwd(), "amplify_outputs.json");
-    if (!fs.existsSync(outputsPath)) return null;
-    const raw = fs.readFileSync(outputsPath, "utf8");
-    const parsed = JSON.parse(raw) as { custom?: Record<string, unknown> };
-    return parsed.custom ?? null;
+    if (fs.existsSync(outputsPath)) {
+      const raw = fs.readFileSync(outputsPath, "utf8");
+      const parsed = JSON.parse(raw) as { custom?: Record<string, unknown> };
+      if (parsed.custom) return parsed.custom;
+    }
   } catch {
-    return null;
+    // Fall through to build-bundled runtime config
   }
+  if (
+    runtimeConfigJson &&
+    typeof runtimeConfigJson === "object" &&
+    Object.keys(runtimeConfigJson).length > 0
+  ) {
+    return runtimeConfigJson as Record<string, unknown>;
+  }
+  return null;
 }
 
 export function resolveAwsConfig(): AwsConfig {
@@ -97,12 +107,13 @@ export function resolveAwsConfig(): AwsConfig {
 }
 
 function hasUsableAwsCredentials(): boolean {
-  // On AWS Amplify Hosting / Lambda, AWS_EXECUTION_ENV or IAM role credentials exist;
+  // On AWS Amplify Hosting / Lambda, AWS_EXECUTION_ENV, AWS_LAMBDA_FUNCTION_NAME, or IAM role credentials exist;
   // locally, explicit AWS_ACCESS_KEY_ID or AWS_PROFILE indicates active AWS creds.
   return Boolean(
     process.env.AWS_ACCESS_KEY_ID ||
       process.env.AWS_PROFILE ||
       process.env.AWS_EXECUTION_ENV ||
+      process.env.AWS_LAMBDA_FUNCTION_NAME ||
       process.env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI ||
       process.env.FOGLINE_FORCE_AWS_LIVE === "true"
   );
@@ -271,8 +282,10 @@ function buildFallbackCandidatesForTrip(input: CreateTripInput): FallbackTrain[]
 export async function getStoreSnapshot(): Promise<StoreSnapshot> {
   const aws = resolveAwsConfig();
   const mem = getMemoryStore();
+  const hasCredentials = hasUsableAwsCredentials();
+  let lastAwsError: string | undefined;
 
-  if (aws.tableName && hasUsableAwsCredentials()) {
+  if (aws.tableName && hasCredentials) {
     try {
       const client = createDocClient(aws.region);
       const scan = await client.send(
@@ -297,11 +310,21 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
         trips: sortTripsByPriority(items),
         alertLog: mem.alertLog,
         lastPolledAt: new Date().toISOString(),
+        diagnostics: {
+          hasTableName: true,
+          hasTopicArn: Boolean(aws.topicArn),
+          hasLambdaName: Boolean(aws.lambdaName),
+          hasCredentials,
+          tableName: aws.tableName,
+          topicArn: aws.topicArn,
+          lambdaName: aws.lambdaName,
+        },
       };
     } catch (error) {
+      lastAwsError = error instanceof Error ? error.message : String(error);
       console.warn(
         "[fogline/store] DynamoDB unavailable, falling back to SIMULATION FALLBACK:",
-        error instanceof Error ? error.message : String(error)
+        lastAwsError
       );
     }
   }
@@ -312,6 +335,16 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
     trips: sortTripsByPriority(mem.trips),
     alertLog: mem.alertLog,
     lastPolledAt: mem.lastPolledAt,
+    diagnostics: {
+      hasTableName: Boolean(aws.tableName),
+      hasTopicArn: Boolean(aws.topicArn),
+      hasLambdaName: Boolean(aws.lambdaName),
+      hasCredentials,
+      tableName: aws.tableName,
+      topicArn: aws.topicArn,
+      lambdaName: aws.lambdaName,
+      lastAwsError,
+    },
   };
 }
 

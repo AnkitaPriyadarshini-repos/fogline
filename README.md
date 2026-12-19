@@ -3,7 +3,7 @@
 > **One-line pitch:** Fogline continuously monitors multi-leg Indian Railways winter fog corridors via AWS EventBridge, Lambda, DynamoDB, and SNS—predicting missed connections before passengers reach the junction and auto-selecting the earliest viable fallback train without alert spam.
 
 ### Live Demo
-- **Live App (AWS Amplify):** `[ADD_AMPLIFY_URL_AFTER_DEPLOY]`
+- **Live App (AWS Amplify):** https://main.dy3m6l0h1cobn.amplifyapp.com
 - **Demo Video (<3 min):** `[ADD_YOUTUBE_URL_AFTER_RECORDING]`
 
 ![Fogline Command Board Screenshot Placeholder](./docs/screenshot-placeholder.png)

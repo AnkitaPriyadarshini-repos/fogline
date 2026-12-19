@@ -9,6 +9,7 @@ frontend:
   phases:
     build:
       commands:
+        - node -e "const fs=require('fs');if(fs.existsSync('amplify_outputs.json')){const o=JSON.parse(fs.readFileSync('amplify_outputs.json','utf8'));fs.writeFileSync('src/lib/amplify-runtime-config.json',JSON.stringify(o.custom||{},null,2));}"
         - npm run build
   artifacts:
     baseDirectory: .next

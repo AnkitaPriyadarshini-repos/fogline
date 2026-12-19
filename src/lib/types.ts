@@ -116,10 +116,22 @@ export interface CreateTripInput {
   alertEmail: string;
 }
 
+export interface StoreDiagnostics {
+  hasTableName: boolean;
+  hasTopicArn: boolean;
+  hasLambdaName: boolean;
+  hasCredentials: boolean;
+  tableName: string | null;
+  topicArn: string | null;
+  lambdaName: string | null;
+  lastAwsError?: string;
+}
+
 export interface StoreSnapshot {
   mode: BackendMode;
   region: string;
   trips: TripRecord[];
   alertLog: AlertDispatchRecord[];
   lastPolledAt: string;
+  diagnostics?: StoreDiagnostics;
 }
