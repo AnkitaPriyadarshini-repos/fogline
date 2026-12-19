@@ -3,6 +3,8 @@ import {
   DEFAULT_SNS_HOURLY_CAP,
   resetMemorySnsCapForTests,
 } from "../dedupe-lock";
+import { formatIstTime } from "../format";
+import { formatIstShort } from "../risk-engine";
 import {
   getStoreSnapshot,
   pollAllViaEventBridge,
@@ -110,5 +112,32 @@ describe("store durability: audit-trail eviction, reset semantics, and publish c
     expect(capped.alertEntry?.suppressed).toBe(true);
     expect(capped.alertEntry?.reason).toContain("CAP_EXCEEDED");
     expect(capped.trip.alertCount).toBe(DEFAULT_SNS_HOURLY_CAP);
+  });
+
+  it("keeps clock times consistent across stored trip, UI snapshot, and SNS email body", async () => {
+    const sim = await simulateTripDelay({
+      tripId: "trip-bbs-hwh-ndls",
+      deltaMin: 50,
+    });
+    expect(sim.alertEntry?.suppressed).toBe(false);
+
+    const snap = await getStoreSnapshot();
+    const bbs = snap.trips.find((t) => t.id === "trip-bbs-hwh-ndls")!;
+    const alert = snap.alertLog.find((a) => a.tripId === "trip-bbs-hwh-ndls")!;
+
+    const projectedArrUi = formatIstTime(bbs.evaluation.projectedLeg1Arr);
+    const projectedArrEmail = formatIstShort(bbs.evaluation.projectedLeg1Arr);
+    expect(projectedArrUi).toBe(projectedArrEmail);
+    expect(alert.bodyPreview).toContain(
+      `Projected Arr (${bbs.leg1.toCode}): ${projectedArrUi}`
+    );
+
+    const fallback = bbs.evaluation.selectedFallback!;
+    const fbDepUi = formatIstTime(fallback.scheduledDep);
+    const fbDepEmail = formatIstShort(fallback.scheduledDep);
+    expect(fbDepUi).toBe(fbDepEmail);
+    expect(alert.bodyPreview).toContain(
+      `Recommended Fallback: ${fallback.trainNumber} ${fallback.trainName} (Dep ${fbDepUi}`
+    );
   });
 });

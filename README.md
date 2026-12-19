@@ -31,14 +31,14 @@
 +--------------------+     5m Cron     +-----------------+------------------+     Publish     +-------------------+
 |  Amazon            | --------------> |  AWS Lambda                        | --------------> |  Amazon SNS       |
 |  EventBridge       |  (or /api/poll) |  risk-evaluator                    |   (Deduped)     |  fogline-alerts   |
-+--------------------+                 +--------+--------+------------------+                 +---------+---------+
-                                                |        |                                              ^
-                                    Retries=2 / |        | Read / Write                                 |
-                                    DLQ Target  v        v                                              |
-+--------------------+                 +--------+--------+------------------+   CloudWatch Alarms       |
-|  SQS Dead-Letter   | <-------------- |  Amazon DynamoDB                   | --------------------------+
-|  fogline-evaluator |                 |  FoglineTrips (trips + dedupe lock)| (stale evals & DLQ depth)
-+--------------------+                 +------------------------------------+
++--------------------+                 +--------+--------+------------------+                 +-------------------+
+                                                |        |
+                                    Retries=2 / |        | Read / Write
+                                    DLQ Target  v        v
++--------------------+                 +--------+--------+------------------+   CloudWatch      +-------------------+
+|  SQS Dead-Letter   | <-------------- |  Amazon DynamoDB                   | --------------> |  SNS Ops Topic    |
+|  fogline-evaluator |                 |  FoglineTrips (trips + dedupe/cap) |   (Stale/DLQ)   | fogline-ops-alerts|
++--------------------+                 +------------------------------------+                 +-------------------+
 ```
 
 ```mermaid
@@ -93,10 +93,10 @@ curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips/parse-pnr \
 | **Amazon DynamoDB** | `FoglineTrips` (`PAY_PER_REQUEST`, seeded trips + conditional dedupe locks) | Verified |
 | **AWS Lambda** | `risk-evaluator` (invoked by EventBridge & console, updates `lastEvaluatedAt`) | Verified |
 | **Amazon EventBridge + SQS DLQ** | `fogline-5min-fog-poll` (`rate(5 minutes)`) → `fogline-evaluator-dlq` (2 retries, 14d DLQ) | Verified |
-| **CloudWatch Alarms** | `fogline-stale-evaluations` (15m zero-invocation alarm) & `fogline-evaluator-dlq-depth` | Configured |
-| **Amazon SNS** | `fogline-alerts` (real `MessageId` receipts, deduplicated transitions & ≥30m escalations) | Verified & Subscribed |
+| **CloudWatch Alarms & Ops SNS** | `fogline-stale-evaluations` (15m stale) & `fogline-evaluator-dlq-depth` → `fogline-ops-alerts` | Configured |
+| **Amazon SNS (Passenger)** | `fogline-alerts` (real `MessageId` receipts, 10/hr durable cap, deduplicated) | Verified & Subscribed |
 | **Least-Privilege IAM** | `FoglineAmplifyComputeRole` (`FoglineSSRPolicy` scoped to table, Lambda, topic) | Attached |
-| **Unit Tests (`Vitest`)** | `risk-engine` (11), `fog-forecast` (5), `webhook-auth` (5), `fog-weather` (4), `auth-routes` (4), `dedupe-lock` (4), `store-durability` (3), `pnr-parser` (2), `ics-export` (2) | **40 / 40 Passing** |
+| **Unit Tests (`Vitest`)** | `risk-engine` (11), `fog-forecast` (5), `webhook-auth` (5), `fog-weather` (4), `auth-routes` (4), `dedupe-lock` (4), `store-durability` (4), `pnr-parser` (2), `ics-export` (2) | **41 / 41 Passing** |
 
 ---
 
@@ -107,9 +107,17 @@ curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips/parse-pnr \
   effectiveBufferMin = (leg2ScheduledDep - (leg1ScheduledArr + currentDelayMin)) - stationTransferMin
   netMarginMin       = effectiveBufferMin - personalBufferMin
   status             = SAFE (netMarginMin >= 20) | WATCH (0 <= netMarginMin < 20) | MISS_LIKELY (netMarginMin < 0)
+  baseSigmoidScore   = round2(1 / (1 + exp((netMarginMin - 6) / 11)))
+  riskScore          = round2(clamp(baseSigmoidScore * fogSeverityMultiplier, 0.0, 1.0))
   ```
-  Fallback recovery options subtract both `stationTransferMin` and `personalBufferMin` uniformly (satisfying `>= stationTransferMin + 15m` post-arrival).
-- **Fail-Closed Auth, Rate Limiting & Publish Cap (`src/lib/webhook-auth.ts`, `src/lib/rate-limit.ts`, `src/lib/dedupe-lock.ts`):** Enforces `X-Fogline-Signature` HMAC-SHA256 verification via `crypto.timingSafeEqual` and rotating 30m SSR-minted `X-Fogline-Ui-Token` on UI actions (`401 Unauthorized` when unsigned), throttles bursts via durable DynamoDB-backed rate limiting (`429 Too Many Requests` > 8 req/min UI / > 20 req/min webhook), and caps SNS email dispatches at `10/hr` durably in DynamoDB.
+  - **Sigmoid Parameters:** Inflection offset `6m` above zero `netMarginMin`, steepness scale `11m`, multiplied by `FOG_MULTIPLIER_BY_LEVEL` (`LOW: 1.00`, `MODERATE: 1.12`, `SEVERE: 1.25`), clamped to `[0.00, 1.00]`. Fallback recovery options subtract both `stationTransferMin` and `personalBufferMin` uniformly (satisfying `>= stationTransferMin + 15m` post-arrival).
+- **Verified Indian Rail Corridor & Fallback Timetables (`src/lib/sample-routes.ts`):**
+  - `12033` Kanpur–NDLS Shatabdi Exp (`CNB 06:00 → NDLS 11:20`, `320m` duration, Mon–Sat), paired with `12305` Howrah–NDLS Rajdhani (`HWH → CNB`, `620m` span) and fallbacks (`12419 Gomti Exp`, `12553 Vaishali SF Exp`, `12561 Swatantrata Senani Exp`).
+  - `12278` Puri–HWH Shatabdi (`BBS → HWH`, `415m`) → `12301` Howrah Rajdhani (`HWH → NDLS`, `1035m`) with fallback `12273 HWH–NDLS Duronto Exp` (`1060m`).
+  - `12229` Lucknow Mail (`LKO → MB`, `325m`) → `15014` Ranikhet Exp (`MB → DEC`, `355m`) with fallback `15909 Avadh Assam Exp` / `12391 Shramjeevi` / `14207 Padmavat`. Note: clock timestamps are shifted relative to `now` in 30-minute server intervals while preserving authentic leg durations so UI, API, and SNS email bodies match identically.
+- **Webhook Auth & UI Abuse Friction (`src/lib/webhook-auth.ts`, `src/lib/rate-limit.ts`, `src/lib/dedupe-lock.ts`):**
+  - **True Security Boundary for Ingestion:** `POST /api/webhook` and `/api/ingest/webhook` strictly require `X-Fogline-Signature` HMAC-SHA256 verification via `crypto.timingSafeEqual` against `WEBHOOK_SECRET` (failing closed with `401`).
+  - **Abuse Friction on Demo UI Actions (Not Authentication):** `POST /api/poll`, `/api/simulate`, and `POST /api/trips` require either `X-Fogline-Signature` OR a rotating 30-minute SSR-minted `X-Fogline-Ui-Token` (`UI_ACTION_SECRET`), paired with an `8 req/min` edge/DynamoDB bucket rate limit (`429 Too Many Requests`). Because a scraper can fetch fresh tokens per page load and hit separate CloudFront edge buckets, treat `X-Fogline-Ui-Token` + `8/min` limiting as **abuse friction, not authentication**; the hard cost and inbox safeguard is the **global durable DynamoDB 10/hour SNS publish cap** (`sns-cap#YYYY-MM-DDTHH`) plus per-trip conditional dedupe locks.
 - **Durable Alert History & Conditional DynamoDB Deduplication (`src/lib/store.ts`, `src/lib/dedupe-lock.ts`):** Stores `sentAlerts` and `lastSnsMessageId` durably on `TripRecord` (never evicted by the 12-entry `auditTrail` cap and preserved across resets while clearing dedupe locks), and acquires atomic alert locks in `FoglineTrips` via `PutCommand` (`ConditionExpression: attribute_not_exists(id) OR expiresAt < :nowSec`).
 - **Live Open-Meteo Visibility + Fog Heuristic Projection (`src/lib/fog-weather.ts` & `src/lib/fog-forecast.ts`):** Fetches live visibility & humidity from Open-Meteo (`MB`, `CNB`, `HWH`, 5m cache, 3s timeout fallback) and projects `+30m / +60m / +90m` slip using a deterministic heuristic.
 - **Booking-Text Parser (Two-Leg Sample Format) (`POST /api/trips/parse-pnr`):** Parses pasted two-leg itinerary text into train numbers, station codes, IST schedules, and suggested station transfer buffers inside `+ Add Trip`.

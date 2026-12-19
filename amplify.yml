@@ -10,7 +10,7 @@ frontend:
     build:
       commands:
         - node -e "const fs=require('fs');if(fs.existsSync('amplify_outputs.json')){const o=JSON.parse(fs.readFileSync('amplify_outputs.json','utf8'));fs.writeFileSync('src/lib/amplify-runtime-config.json',JSON.stringify(o.custom||{},null,2));}"
-        - node -e "const fs=require('fs');const keys=['WEBHOOK_SECRET','FOGLINE_AWS_REGION','FOGLINE_FORCE_AWS_LIVE','FOGLINE_TRIPS_TABLE','FOGLINE_SNS_TOPIC_ARN','FOGLINE_RISK_LAMBDA_NAME'];const lines=keys.filter(k=>process.env[k]).map(k=>k+'='+process.env[k]);if(lines.length)fs.appendFileSync('.env.production','\n'+lines.join('\n')+'\n');"
+        - node -e "const fs=require('fs');const keys=['WEBHOOK_SECRET','UI_ACTION_SECRET','FOGLINE_AWS_REGION','FOGLINE_FORCE_AWS_LIVE','FOGLINE_TRIPS_TABLE','FOGLINE_SNS_TOPIC_ARN','FOGLINE_RISK_LAMBDA_NAME'];const lines=keys.filter(k=>process.env[k]).map(k=>k+'='+process.env[k]);if(lines.length)fs.appendFileSync('.env.production','\n'+lines.join('\n')+'\n');"
         - npm run build
   artifacts:
     baseDirectory: .next

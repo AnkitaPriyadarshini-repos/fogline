@@ -65,7 +65,12 @@ fogPollRule.addTarget(
   })
 );
 
-// 5. CloudWatch Alarms for stale evaluations & failed EventBridge deliveries
+// 5. Dedicated Ops SNS Topic & CloudWatch Alarms (separate from passenger fogline-alerts)
+const opsAlertsTopic = new sns.Topic(functionStack, "FoglineOpsAlertsTopic", {
+  topicName: "fogline-ops-alerts",
+  displayName: "Fogline Infrastructure & DLQ Ops Alarms",
+});
+
 const staleEvaluationAlarm = new cloudwatch.Alarm(
   functionStack,
   "FoglineStaleEvaluationAlarm",
@@ -84,7 +89,7 @@ const staleEvaluationAlarm = new cloudwatch.Alarm(
   }
 );
 staleEvaluationAlarm.addAlarmAction(
-  new cloudwatch_actions.SnsAction(alertsTopic)
+  new cloudwatch_actions.SnsAction(opsAlertsTopic)
 );
 
 const dlqAlarm = new cloudwatch.Alarm(
@@ -105,13 +110,14 @@ const dlqAlarm = new cloudwatch.Alarm(
     treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
   }
 );
-dlqAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertsTopic));
+dlqAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(opsAlertsTopic));
 
 // 6. Expose custom infrastructure outputs to amplify_outputs.json
 backend.addOutput({
   custom: {
     foglineTripsTable: tripsTable.tableName,
     foglineAlertsTopicArn: alertsTopic.topicArn,
+    foglineOpsAlertsTopicArn: opsAlertsTopic.topicArn,
     riskEvaluatorFunctionName: backend.riskEvaluator.resources.lambda.functionName,
     eventBridgeRuleName: fogPollRule.ruleName,
     evaluatorDlqName: evaluatorDlq.queueName,

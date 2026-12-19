@@ -383,8 +383,16 @@ export function AwsArchitectureModal({
                     <code className="font-mono text-[11px]">
                       fogline-evaluator-dlq-depth
                     </code>{" "}
-                    alert SNS; <strong>approx. $0.85–$1.50 / mo</strong> per
-                    1,000 trips.
+                    route to dedicated{" "}
+                    <code className="font-mono text-[11px]">
+                      fogline-ops-alerts
+                    </code>{" "}
+                    (separate from passenger{" "}
+                    <code className="font-mono text-[11px]">
+                      fogline-alerts
+                    </code>
+                    ); <strong>approx. $0.85–$1.50 / mo</strong> per 1,000
+                    trips.
                   </div>
                 </div>
               </div>

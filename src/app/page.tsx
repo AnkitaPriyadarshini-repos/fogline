@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const initialSnapshot = await getStoreSnapshot();
-  const uiToken = mintUiActionToken(process.env.WEBHOOK_SECRET);
+  const uiSecret = process.env.UI_ACTION_SECRET || process.env.WEBHOOK_SECRET;
+  const uiToken = mintUiActionToken(uiSecret);
   return <CommandBoard initialSnapshot={initialSnapshot} uiToken={uiToken} />;
 }

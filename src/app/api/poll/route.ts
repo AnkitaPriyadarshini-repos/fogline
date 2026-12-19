@@ -8,11 +8,14 @@ export async function POST(request: Request) {
   try {
     const rawBody = await request.text();
     const uiToken = request.headers.get("x-fogline-ui-token");
+    const secret = uiToken
+      ? process.env.UI_ACTION_SECRET || process.env.WEBHOOK_SECRET
+      : process.env.WEBHOOK_SECRET;
     const auth = verifyMutatingRequest({
       rawBody,
       signatureHeader: request.headers.get("x-fogline-signature"),
       uiTokenHeader: uiToken,
-      secret: process.env.WEBHOOK_SECRET,
+      secret,
     });
     if (!auth.ok) {
       return NextResponse.json(
