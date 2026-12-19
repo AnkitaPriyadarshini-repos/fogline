@@ -25,6 +25,7 @@ import { FallbackPanel } from "./FallbackPanel";
 interface TripCardProps {
   trip: TripRecord;
   isSimulating: boolean;
+  isHighlighted?: boolean;
   onSimulate: (
     tripId: string,
     options: { deltaMin?: number; reset?: boolean }
@@ -41,6 +42,7 @@ function StatusIcon({ status }: { status: TripRecord["evaluation"]["status"] }) 
 export function TripCard({
   trip,
   isSimulating,
+  isHighlighted = false,
   onSimulate,
   onInspect,
 }: TripCardProps) {
@@ -73,11 +75,16 @@ export function TripCard({
 
   return (
     <motion.article
+      id={`trip-${trip.id}`}
       layout
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, ease: "easeOut" }}
-      className="group relative overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+      className={`group relative overflow-hidden rounded-xl border bg-[#FFFFFF] shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
+        isHighlighted
+          ? "border-[#4F46E5] ring-2 ring-[#4F46E5]/30"
+          : "border-[#E2E8F0] hover:border-slate-300"
+      }`}
     >
       {/* Left 4px Semantic Status Accent Rail */}
       <div

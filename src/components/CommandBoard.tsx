@@ -11,6 +11,8 @@ import type {
 } from "@/lib/types";
 import { AddTripModal } from "./AddTripModal";
 import { AlertDispatchDrawer } from "./AlertDispatchDrawer";
+import { AwsArchitectureModal } from "./AwsArchitectureModal";
+import { CorridorSchematic } from "./CorridorSchematic";
 import { KpiStrip } from "./KpiStrip";
 import { RiskBreakdown } from "./RiskBreakdown";
 import { TopBar, type FilterOption } from "./TopBar";
@@ -36,10 +38,27 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
   const [simulatingId, setSimulatingId] = useState<string | null>(null);
   const [isPolling, setIsPolling] = useState(false);
   const [inspectedTripId, setInspectedTripId] = useState<string | null>(null);
+  const [highlightedTripId, setHighlightedTripId] = useState<string | null>(
+    null
+  );
   const [alertLogOpen, setAlertLogOpen] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [archModalOpen, setArchModalOpen] = useState(false);
   const [toast, setToast] = useState<StatusToast | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  function handleSelectFromSchematic(tripId: string) {
+    setFilter("ALL");
+    setSearchQuery("");
+    setHighlightedTripId(tripId);
+    window.requestAnimationFrame(() => {
+      const el = document.getElementById(`trip-${tripId}`);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    window.setTimeout(() => {
+      setHighlightedTripId((curr) => (curr === tripId ? null : curr));
+    }, 2000);
+  }
 
   const counts = useMemo<Record<FilterOption, number>>(() => {
     return {
@@ -219,6 +238,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
       <TopBar
         mode={snapshot.mode}
         region={snapshot.region}
+        lastPolledAt={snapshot.lastPolledAt}
         filter={filter}
         onFilterChange={setFilter}
         searchQuery={searchQuery}
@@ -229,9 +249,10 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         onPollAll={handlePollAll}
         onOpenAddModal={() => setAddModalOpen(true)}
         onOpenAlertLog={() => setAlertLogOpen(true)}
+        onOpenArchitecture={() => setArchModalOpen(true)}
       />
 
-      <main className="mx-auto max-w-[1400px] px-4 py-4 sm:px-6">
+      <main className="mx-auto max-w-[1440px] px-4 py-4 lg:px-8">
         {/* Console Section Header */}
         <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
           <div>
@@ -270,6 +291,15 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
           onOpenAlertLog={() => setAlertLogOpen(true)}
         />
 
+        {/* Interactive Live Fog Corridor Schematic Strip */}
+        <div className="mt-3.5">
+          <CorridorSchematic
+            trips={snapshot.trips}
+            activeTripId={highlightedTripId}
+            onSelectTrip={handleSelectFromSchematic}
+          />
+        </div>
+
         {/* Connection Cards List */}
         <section
           aria-label="Monitored connecting train corridors"
@@ -302,6 +332,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
                 key={trip.id}
                 trip={trip}
                 isSimulating={simulatingId === trip.id}
+                isHighlighted={highlightedTripId === trip.id}
                 onSimulate={handleSimulate}
                 onInspect={(t) => setInspectedTripId(t.id)}
               />
@@ -416,6 +447,17 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         open={addModalOpen}
         onClose={() => setAddModalOpen(false)}
         onCreate={handleCreateTrip}
+      />
+
+      {/* Live AWS Architecture Modal */}
+      <AwsArchitectureModal
+        open={archModalOpen}
+        mode={snapshot.mode}
+        region={snapshot.region}
+        diagnostics={snapshot.diagnostics}
+        isPolling={isPolling}
+        onPollAll={handlePollAll}
+        onClose={() => setArchModalOpen(false)}
       />
     </div>
   );
