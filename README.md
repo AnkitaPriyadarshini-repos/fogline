@@ -96,7 +96,7 @@ curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips/parse-pnr \
 | **CloudWatch Alarms** | `fogline-stale-evaluations` (15m zero-invocation alarm) & `fogline-evaluator-dlq-depth` | Configured |
 | **Amazon SNS** | `fogline-alerts` (real `MessageId` receipts, deduplicated transitions & ≥30m escalations) | Verified & Subscribed |
 | **Least-Privilege IAM** | `FoglineAmplifyComputeRole` (`FoglineSSRPolicy` scoped to table, Lambda, topic) | Attached |
-| **Unit Tests (`Vitest`)** | `risk-engine` (11), `fog-forecast` (5), `webhook-auth` (5), `fog-weather` (4), `auth-routes` (3), `dedupe-lock` (2), `pnr-parser` (2), `ics-export` (2) | **34 / 34 Passing** |
+| **Unit Tests (`Vitest`)** | `risk-engine` (11), `fog-forecast` (5), `webhook-auth` (5), `fog-weather` (4), `auth-routes` (4), `dedupe-lock` (4), `store-durability` (3), `pnr-parser` (2), `ics-export` (2) | **40 / 40 Passing** |
 
 ---
 
@@ -109,8 +109,8 @@ curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips/parse-pnr \
   status             = SAFE (netMarginMin >= 20) | WATCH (0 <= netMarginMin < 20) | MISS_LIKELY (netMarginMin < 0)
   ```
   Fallback recovery options subtract both `stationTransferMin` and `personalBufferMin` uniformly (satisfying `>= stationTransferMin + 15m` post-arrival).
-- **Fail-Closed Auth on Mutating Routes (`POST /api/webhook`, `/api/ingest/webhook`, `/api/poll`, `/api/simulate`, `/api/trips`):** Enforces `X-Fogline-Signature` HMAC-SHA256 verification via `crypto.timingSafeEqual` (and short-lived SSR-minted `X-Fogline-Ui-Token` on UI actions); returns `401 Unauthorized` on all unsigned external requests (`src/lib/webhook-auth.ts`).
-- **Durable Conditional DynamoDB Deduplication (`src/lib/dedupe-lock.ts`):** Acquires atomic alert locks in `FoglineTrips` via `PutCommand` with `ConditionExpression: attribute_not_exists(id) OR expiresAt < :nowSec`, catching `ConditionalCheckFailedException` as `DEDUPLICATED — ConditionalCheckFailedException`.
+- **Fail-Closed Auth, Rate Limiting & Publish Cap (`src/lib/webhook-auth.ts`, `src/lib/rate-limit.ts`, `src/lib/dedupe-lock.ts`):** Enforces `X-Fogline-Signature` HMAC-SHA256 verification via `crypto.timingSafeEqual` and rotating 30m SSR-minted `X-Fogline-Ui-Token` on UI actions (`401 Unauthorized` when unsigned), throttles bursts via durable DynamoDB-backed rate limiting (`429 Too Many Requests` > 8 req/min UI / > 20 req/min webhook), and caps SNS email dispatches at `10/hr` durably in DynamoDB.
+- **Durable Alert History & Conditional DynamoDB Deduplication (`src/lib/store.ts`, `src/lib/dedupe-lock.ts`):** Stores `sentAlerts` and `lastSnsMessageId` durably on `TripRecord` (never evicted by the 12-entry `auditTrail` cap and preserved across resets while clearing dedupe locks), and acquires atomic alert locks in `FoglineTrips` via `PutCommand` (`ConditionExpression: attribute_not_exists(id) OR expiresAt < :nowSec`).
 - **Live Open-Meteo Visibility + Fog Heuristic Projection (`src/lib/fog-weather.ts` & `src/lib/fog-forecast.ts`):** Fetches live visibility & humidity from Open-Meteo (`MB`, `CNB`, `HWH`, 5m cache, 3s timeout fallback) and projects `+30m / +60m / +90m` slip using a deterministic heuristic.
 - **Booking-Text Parser (Two-Leg Sample Format) (`POST /api/trips/parse-pnr`):** Parses pasted two-leg itinerary text into train numbers, station codes, IST schedules, and suggested station transfer buffers inside `+ Add Trip`.
 - **Traveler Recovery Tools:** One-click RFC-5545 `.ics` calendar export (`src/lib/ics-export.ts`), WhatsApp share links, and localized alert previews (`English`, `हिन्दी`, `ଓଡ଼ିଆ`).

@@ -12,9 +12,14 @@ import {
 import runtimeConfigJson from "./amplify-runtime-config.json";
 import {
   acquireDynamoDbDedupeLock,
+  acquireDynamoDbSnsPublishCap,
   releaseDynamoDbDedupeLock,
 } from "./dedupe-lock";
 import { fetchAllCorridorJunctionWeather } from "./fog-weather";
+import {
+  checkMutatingRateLimit,
+  extractClientRateBucketKey,
+} from "./rate-limit";
 import {
   buildSnsAlertPayload,
   evaluateAlertDeduplication,
@@ -321,77 +326,35 @@ async function enrichTripsWithLiveWeather(
 
 function hydrateAlertLogFromTrips(
   trips: TripRecord[],
-  currentLog: AlertDispatchRecord[],
+  _currentLog: AlertDispatchRecord[],
   transport: "AWS SNS" | "SIMULATION SNS"
 ): AlertDispatchRecord[] {
-  // Keep alertLog strictly aligned 1-to-1 with dispatched (non-suppressed) alerts per trip,
-  // and never surface DEMO_SEED / SIMULATION markers in AWS LIVE mode.
-  let reconciled: AlertDispatchRecord[] = currentLog
-    .map(sanitizeAlertForPublic)
-    .filter((e) => {
-      if (e.suppressed) return false;
-      if (transport === "AWS SNS") {
-        return (
-          e.transport === "AWS SNS" &&
-          !e.isSeeded &&
-          !String(e.deduplicationKey || "").includes("seed")
-        );
-      }
-      return true;
-    });
+  // Derive alertLog directly from durable TripRecord.sentAlerts / lastSnsMessageId
+  // so 13+ EventBridge polls can never evict SNS receipts from the 12-entry auditTrail.
+  const reconciled: AlertDispatchRecord[] = [];
 
   for (const trip of trips) {
-    if (trip.alertCount <= 0) {
-      reconciled = reconciled.filter((e) => e.tripId !== trip.id);
-      continue;
+    if (trip.alertCount <= 0) continue;
+
+    let durableForTrip = (trip.sentAlerts ?? [])
+      .map(sanitizeAlertForPublic)
+      .filter((e) => {
+        if (e.suppressed) return false;
+        if (transport === "AWS SNS") {
+          return e.transport === "AWS SNS" && !e.isSeeded;
+        }
+        return true;
+      });
+
+    if (durableForTrip.length > trip.alertCount) {
+      durableForTrip = durableForTrip.slice(0, trip.alertCount);
     }
 
-    const publishedSnsEvt =
-      trip.auditTrail.find(
-        (e) => e.source === "SNS" && /MessageId:\s*([^\s|]+)/i.test(e.detail)
-      ) ??
-      trip.auditTrail.find(
-        (e) =>
-          e.source === "SNS" &&
-          e.status === "ALERT" &&
-          !e.id.startsWith("evt-seed-sns-") &&
-          !e.action.includes("DEMO_SEED")
-      );
-    const snsEvt = publishedSnsEvt ?? trip.auditTrail.find((e) => e.source === "SNS");
-    const msgMatch = snsEvt?.detail.match(/MessageId:\s*([^\s|]+)/i);
-    const resolvedMessageId = trip.lastSnsMessageId ?? msgMatch?.[1];
-    const hasRealMessageId = Boolean(resolvedMessageId);
-
-    if (hasRealMessageId || transport === "AWS SNS") {
-      reconciled = reconciled.filter(
-        (e) =>
-          !(
-            e.tripId === trip.id &&
-            (e.transport === "DEMO_SEED" || Boolean(e.isSeeded))
-          )
-      );
-    }
-
-    let existingForTrip = reconciled.filter((e) => e.tripId === trip.id);
-    if (existingForTrip.length > trip.alertCount) {
-      const keepIds = new Set(
-        existingForTrip.slice(0, trip.alertCount).map((e) => e.id)
-      );
-      reconciled = reconciled.filter(
-        (e) => e.tripId !== trip.id || keepIds.has(e.id)
-      );
-      existingForTrip = reconciled.filter((e) => e.tripId === trip.id);
-    }
-
-    const missingCount = Math.max(0, trip.alertCount - existingForTrip.length);
+    const resolvedMessageId = trip.lastSnsMessageId;
+    const missingCount = Math.max(0, trip.alertCount - durableForTrip.length);
     for (let i = 0; i < missingCount; i += 1) {
-      const isSeededEvent =
-        transport !== "AWS SNS" &&
-        !hasRealMessageId &&
-        (Boolean(snsEvt?.id.startsWith("evt-seed-sns-")) ||
-          Boolean(snsEvt?.action.includes("DEMO_SEED")) ||
-          trip.id === "trip-lko-mb-dec");
-      const decision = hasRealMessageId
+      const isSeededEvent = transport !== "AWS SNS" && !resolvedMessageId;
+      const decision = resolvedMessageId
         ? {
             shouldAlert: true,
             reason: `Published to Amazon SNS (${resolvedMessageId})`,
@@ -399,7 +362,7 @@ function hydrateAlertLogFromTrips(
           }
         : {
             shouldAlert: true,
-            reason: `Transition into MISS_LIKELY (SNS alert delivered)`,
+            reason: "Transition into MISS_LIKELY (SNS alert delivered)",
             deduplicationKey: `${trip.id}:sns:${i}`,
           };
       const built = buildSnsAlertPayload({
@@ -408,7 +371,7 @@ function hydrateAlertLogFromTrips(
         decision,
         previousStatus: "WATCH",
         transport: isSeededEvent ? "DEMO_SEED" : transport,
-        nowIso: publishedSnsEvt?.timestamp ?? trip.lastAlertAt ?? trip.updatedAt,
+        nowIso: trip.lastAlertAt ?? trip.updatedAt,
       });
       built.id = `${built.id}-${i}`;
       built.recipientEmail = SANDBOX_RECIPIENT_PLACEHOLDER;
@@ -422,25 +385,45 @@ function hydrateAlertLogFromTrips(
         built.snsMessageId = resolvedMessageId;
         built.dedupeMethod = "DynamoDB conditional lock (acquired)";
       }
-      reconciled.unshift(built);
+      durableForTrip.push(built);
     }
+
+    reconciled.push(...durableForTrip);
   }
 
-  // Final guard: drop entries for any trip not present or exceeding alertCount
-  const countByTrip = new Map<string, number>();
-  for (const trip of trips) {
-    countByTrip.set(trip.id, Math.max(0, trip.alertCount));
-  }
-  const seenPerTrip = new Map<string, number>();
-  reconciled = reconciled.filter((entry) => {
-    const allowed = countByTrip.get(entry.tripId) ?? 0;
-    const seen = seenPerTrip.get(entry.tripId) ?? 0;
-    if (seen >= allowed) return false;
-    seenPerTrip.set(entry.tripId, seen + 1);
-    return true;
+  return reconciled
+    .sort((a, b) => b.dispatchedAt.localeCompare(a.dispatchedAt))
+    .slice(0, 25);
+}
+
+export async function enforceRouteRateLimit(params: {
+  headers: Headers;
+  uiToken?: string | null;
+  routeGroup?: "ui-action" | "webhook";
+  limitPerMinute?: number;
+}): Promise<{
+  allowed: boolean;
+  retryAfterSec: number;
+  limit: number;
+  remaining: number;
+}> {
+  const aws = resolveAwsConfig();
+  const bucketKey = extractClientRateBucketKey({
+    forwardedFor: params.headers.get("x-forwarded-for"),
+    uiToken: params.uiToken,
+    routeGroup: params.routeGroup ?? "ui-action",
   });
+  const dynamoClient =
+    aws.tableName && hasUsableAwsCredentials()
+      ? createDocClient(aws.region)
+      : null;
 
-  return reconciled.slice(0, 25);
+  return checkMutatingRateLimit({
+    bucketKey,
+    limitPerMinute: params.limitPerMinute ?? 8,
+    dynamoClient,
+    tableName: aws.tableName,
+  });
 }
 
 function applySimulationToTrip(
@@ -469,15 +452,12 @@ function applySimulationToTrip(
       status: "OK",
     };
 
+    // Reset restores baseline delay and clears dedupe state without deleting sent-alert history.
     const updatedTrip: TripRecord = {
       ...trip,
       currentDelayMin: nextDelayMin,
-      lastAlertAt: evaluation.status === "MISS_LIKELY" ? trip.lastAlertAt : null,
-      lastAlertDelayMin:
-        evaluation.status === "MISS_LIKELY" ? trip.lastAlertDelayMin : null,
-      lastSnsMessageId:
-        evaluation.status === "MISS_LIKELY" ? trip.lastSnsMessageId : undefined,
-      alertCount: evaluation.status === "MISS_LIKELY" ? trip.alertCount : 0,
+      lastAlertAt: null,
+      lastAlertDelayMin: null,
       evaluation,
       auditTrail: [resetAudit, ...trip.auditTrail].slice(0, 12),
       lastEvaluatedAt: nowIso,
@@ -817,22 +797,46 @@ export async function createTrip(input: CreateTripInput): Promise<{
   if (aws.tableName && hasUsableAwsCredentials()) {
     try {
       const client = createDocClient(aws.region);
+      if (alertEntry && !alertEntry.suppressed && aws.topicArn) {
+        const capRes = await acquireDynamoDbSnsPublishCap({
+          client,
+          tableName: aws.tableName,
+          nowIso,
+        });
+        if (!capRes.allowed) {
+          alertEntry.suppressed = true;
+          alertEntry.reason = capRes.capStatus;
+          alertEntry.dedupeMethod = capRes.capStatus;
+          trip = {
+            ...trip,
+            lastAlertAt: null,
+            lastAlertDelayMin: null,
+            alertCount: 0,
+            sentAlerts: [],
+          };
+        } else {
+          const sns = new SNSClient({ region: aws.region });
+          const snsRes = await sns.send(
+            new PublishCommand({
+              TopicArn: aws.topicArn,
+              Subject: alertEntry.subject.slice(0, 100),
+              Message: alertEntry.bodyPreview,
+            })
+          );
+          snsMessageId = snsRes.MessageId;
+          alertEntry.snsMessageId = snsRes.MessageId;
+          alertEntry.dedupeMethod = "DynamoDB conditional lock (acquired)";
+          trip = {
+            ...trip,
+            lastSnsMessageId: snsRes.MessageId,
+            sentAlerts: [sanitizeAlertForPublic(alertEntry)],
+          };
+        }
+      }
       await client.send(
-        new PutCommand({ TableName: aws.tableName, Item: trip })
+        new PutCommand({ TableName: aws.tableName, Item: stripTransientFields(trip) })
       );
       ddbWritten = true;
-      if (alertEntry && !alertEntry.suppressed && aws.topicArn) {
-        const sns = new SNSClient({ region: aws.region });
-        const snsRes = await sns.send(
-          new PublishCommand({
-            TopicArn: aws.topicArn,
-            Subject: alertEntry.subject.slice(0, 100),
-            Message: alertEntry.bodyPreview,
-          })
-        );
-        snsMessageId = snsRes.MessageId;
-        alertEntry.snsMessageId = snsRes.MessageId;
-      }
       mode = "AWS LIVE";
     } catch (error) {
       console.warn(
@@ -843,8 +847,26 @@ export async function createTrip(input: CreateTripInput): Promise<{
   }
 
   if (alertEntry && !alertEntry.suppressed && !alertEntry.snsMessageId) {
-    snsMessageId = `sim-msg-${Date.now().toString(36)}`;
-    alertEntry.snsMessageId = snsMessageId;
+    const capRes = await acquireDynamoDbSnsPublishCap({ nowIso });
+    if (!capRes.allowed) {
+      alertEntry.suppressed = true;
+      alertEntry.reason = capRes.capStatus;
+      trip = {
+        ...trip,
+        lastAlertAt: null,
+        lastAlertDelayMin: null,
+        alertCount: 0,
+        sentAlerts: [],
+      };
+    } else {
+      snsMessageId = `sim-msg-${Date.now().toString(36)}`;
+      alertEntry.snsMessageId = snsMessageId;
+      trip = {
+        ...trip,
+        lastSnsMessageId: snsMessageId,
+        sentAlerts: [sanitizeAlertForPublic(alertEntry)],
+      };
+    }
   }
 
   mem.trips = [trip, ...mem.trips];
@@ -990,23 +1012,51 @@ export async function simulateTripDelay(params: {
             alertEntry.dedupeMethod = lockRes.lockStatus;
 
             if (lockRes.acquired && aws.topicArn) {
-              const sns = new SNSClient({ region: aws.region });
-              const snsRes = await sns.send(
-                new PublishCommand({
-                  TopicArn: aws.topicArn,
-                  Subject: alertEntry.subject.slice(0, 100),
-                  Message: alertEntry.bodyPreview,
-                })
-              );
-              snsMessageId = snsRes.MessageId;
-              alertEntry.snsMessageId = snsRes.MessageId;
-              if (snsRes.MessageId) {
-                updatedTrip.lastSnsMessageId = snsRes.MessageId;
+              const capRes = await acquireDynamoDbSnsPublishCap({
+                client,
+                tableName: aws.tableName,
+                nowIso,
+              });
+              if (!capRes.allowed) {
+                alertEntry.suppressed = true;
+                alertEntry.reason = capRes.capStatus;
+                alertEntry.dedupeMethod = capRes.capStatus;
+                dedupeLockStatus = capRes.capStatus;
+                updatedTrip.alertCount = existingTrip.alertCount;
+                updatedTrip.lastAlertAt = existingTrip.lastAlertAt;
+                updatedTrip.lastAlertDelayMin = existingTrip.lastAlertDelayMin;
+                updatedTrip.sentAlerts = existingTrip.sentAlerts;
                 if (updatedTrip.auditTrail[0]?.source === "SNS") {
                   updatedTrip.auditTrail[0] = {
                     ...updatedTrip.auditTrail[0],
-                    detail: `${updatedTrip.auditTrail[0].detail} | ${lockRes.lockStatus} | MessageId: ${snsRes.MessageId}`,
+                    action: "Alert Blocked by Hourly Cap",
+                    detail: capRes.capStatus,
+                    status: "SUPPRESSED",
                   };
+                }
+              } else {
+                const sns = new SNSClient({ region: aws.region });
+                const snsRes = await sns.send(
+                  new PublishCommand({
+                    TopicArn: aws.topicArn,
+                    Subject: alertEntry.subject.slice(0, 100),
+                    Message: alertEntry.bodyPreview,
+                  })
+                );
+                snsMessageId = snsRes.MessageId;
+                alertEntry.snsMessageId = snsRes.MessageId;
+                if (snsRes.MessageId) {
+                  updatedTrip.lastSnsMessageId = snsRes.MessageId;
+                  updatedTrip.sentAlerts = [
+                    sanitizeAlertForPublic(alertEntry),
+                    ...(existingTrip.sentAlerts ?? []),
+                  ].slice(0, 25);
+                  if (updatedTrip.auditTrail[0]?.source === "SNS") {
+                    updatedTrip.auditTrail[0] = {
+                      ...updatedTrip.auditTrail[0],
+                      detail: `${updatedTrip.auditTrail[0].detail} | ${lockRes.lockStatus} | MessageId: ${snsRes.MessageId}`,
+                    };
+                  }
                 }
               }
             } else if (!lockRes.acquired) {
@@ -1039,9 +1089,7 @@ export async function simulateTripDelay(params: {
           })
         );
 
-        if (params.reset && updatedTrip.alertCount === 0) {
-          mem.alertLog = mem.alertLog.filter((a) => a.tripId !== updatedTrip.id);
-        } else if (alertEntry && !alertEntry.suppressed) {
+        if (alertEntry && !alertEntry.suppressed) {
           mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
         }
         mem.trips = mem.trips.map((t) =>
@@ -1113,14 +1161,36 @@ export async function simulateTripDelay(params: {
 
   let snsMessageId: string | undefined;
   if (alertEntry && !alertEntry.suppressed) {
-    snsMessageId = `sim-msg-${Date.now().toString(36)}`;
-    alertEntry.snsMessageId = snsMessageId;
+    const capRes = await acquireDynamoDbSnsPublishCap({ nowIso });
+    if (!capRes.allowed) {
+      alertEntry.suppressed = true;
+      alertEntry.reason = capRes.capStatus;
+      alertEntry.dedupeMethod = capRes.capStatus;
+      updatedTrip.alertCount = reanchoredTarget.alertCount;
+      updatedTrip.lastAlertAt = reanchoredTarget.lastAlertAt;
+      updatedTrip.lastAlertDelayMin = reanchoredTarget.lastAlertDelayMin;
+      updatedTrip.sentAlerts = reanchoredTarget.sentAlerts;
+      if (updatedTrip.auditTrail[0]?.source === "SNS") {
+        updatedTrip.auditTrail[0] = {
+          ...updatedTrip.auditTrail[0],
+          action: "Alert Blocked by Hourly Cap",
+          detail: capRes.capStatus,
+          status: "SUPPRESSED",
+        };
+      }
+    } else {
+      snsMessageId = `sim-msg-${Date.now().toString(36)}`;
+      alertEntry.snsMessageId = snsMessageId;
+      updatedTrip.lastSnsMessageId = snsMessageId;
+      updatedTrip.sentAlerts = [
+        sanitizeAlertForPublic(alertEntry),
+        ...(reanchoredTarget.sentAlerts ?? []),
+      ].slice(0, 25);
+    }
   }
 
   mem.trips = mem.trips.map((t) => (t.id === updatedTrip.id ? updatedTrip : t));
-  if (params.reset && updatedTrip.alertCount === 0) {
-    mem.alertLog = mem.alertLog.filter((a) => a.tripId !== updatedTrip.id);
-  } else if (alertEntry && !alertEntry.suppressed) {
+  if (alertEntry && !alertEntry.suppressed) {
     mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
   }
   mem.lastPolledAt = nowIso;
@@ -1654,23 +1724,51 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
         alertEntry.dedupeMethod = lockRes.lockStatus;
 
         if (lockRes.acquired && aws.topicArn) {
-          const sns = new SNSClient({ region: aws.region });
-          const snsRes = await sns.send(
-            new PublishCommand({
-              TopicArn: aws.topicArn,
-              Subject: alertEntry.subject.slice(0, 100),
-              Message: alertEntry.bodyPreview,
-            })
-          );
-          snsMessageId = snsRes.MessageId;
-          alertEntry.snsMessageId = snsRes.MessageId;
-          if (snsRes.MessageId) {
-            updatedTrip.lastSnsMessageId = snsRes.MessageId;
+          const capRes = await acquireDynamoDbSnsPublishCap({
+            client,
+            tableName: aws.tableName,
+            nowIso,
+          });
+          if (!capRes.allowed) {
+            alertEntry.suppressed = true;
+            alertEntry.reason = capRes.capStatus;
+            alertEntry.dedupeMethod = capRes.capStatus;
+            dedupeLockStatus = capRes.capStatus;
+            updatedTrip.alertCount = target.alertCount;
+            updatedTrip.lastAlertAt = target.lastAlertAt;
+            updatedTrip.lastAlertDelayMin = target.lastAlertDelayMin;
+            updatedTrip.sentAlerts = target.sentAlerts;
             if (updatedTrip.auditTrail[0]?.source === "SNS") {
               updatedTrip.auditTrail[0] = {
                 ...updatedTrip.auditTrail[0],
-                detail: `${updatedTrip.auditTrail[0].detail} | ${lockRes.lockStatus} | MessageId: ${snsRes.MessageId}`,
+                action: "Alert Blocked by Hourly Cap",
+                detail: capRes.capStatus,
+                status: "SUPPRESSED",
               };
+            }
+          } else {
+            const sns = new SNSClient({ region: aws.region });
+            const snsRes = await sns.send(
+              new PublishCommand({
+                TopicArn: aws.topicArn,
+                Subject: alertEntry.subject.slice(0, 100),
+                Message: alertEntry.bodyPreview,
+              })
+            );
+            snsMessageId = snsRes.MessageId;
+            alertEntry.snsMessageId = snsRes.MessageId;
+            if (snsRes.MessageId) {
+              updatedTrip.lastSnsMessageId = snsRes.MessageId;
+              updatedTrip.sentAlerts = [
+                sanitizeAlertForPublic(alertEntry),
+                ...(target.sentAlerts ?? []),
+              ].slice(0, 25);
+              if (updatedTrip.auditTrail[0]?.source === "SNS") {
+                updatedTrip.auditTrail[0] = {
+                  ...updatedTrip.auditTrail[0],
+                  detail: `${updatedTrip.auditTrail[0].detail} | ${lockRes.lockStatus} | MessageId: ${snsRes.MessageId}`,
+                };
+              }
             }
           }
         } else if (!lockRes.acquired) {
@@ -1774,8 +1872,32 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
   const { updatedTrip, alertEntry } = buildUpdatedTrip(target, "SIMULATION SNS");
   let snsMessageId: string | undefined;
   if (alertEntry && !alertEntry.suppressed) {
-    snsMessageId = `sim-msg-${Date.now().toString(36)}`;
-    alertEntry.snsMessageId = snsMessageId;
+    const capRes = await acquireDynamoDbSnsPublishCap({ nowIso });
+    if (!capRes.allowed) {
+      alertEntry.suppressed = true;
+      alertEntry.reason = capRes.capStatus;
+      alertEntry.dedupeMethod = capRes.capStatus;
+      updatedTrip.alertCount = target.alertCount;
+      updatedTrip.lastAlertAt = target.lastAlertAt;
+      updatedTrip.lastAlertDelayMin = target.lastAlertDelayMin;
+      updatedTrip.sentAlerts = target.sentAlerts;
+      if (updatedTrip.auditTrail[0]?.source === "SNS") {
+        updatedTrip.auditTrail[0] = {
+          ...updatedTrip.auditTrail[0],
+          action: "Alert Blocked by Hourly Cap",
+          detail: capRes.capStatus,
+          status: "SUPPRESSED",
+        };
+      }
+    } else {
+      snsMessageId = `sim-msg-${Date.now().toString(36)}`;
+      alertEntry.snsMessageId = snsMessageId;
+      updatedTrip.lastSnsMessageId = snsMessageId;
+      updatedTrip.sentAlerts = [
+        sanitizeAlertForPublic(alertEntry),
+        ...(target.sentAlerts ?? []),
+      ].slice(0, 25);
+    }
   }
 
   mem.trips = mem.trips.map((t) => (t.id === updatedTrip.id ? updatedTrip : t));

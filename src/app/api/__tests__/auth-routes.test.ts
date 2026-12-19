@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { computeHmacSha256Hex, mintUiActionToken } from "@/lib/webhook-auth";
 
+const { enforceRouteRateLimitMock } = vi.hoisted(() => ({
+  enforceRouteRateLimitMock: vi.fn(async () => ({
+    allowed: true,
+    retryAfterSec: 60,
+    limit: 8,
+    remaining: 7,
+  })),
+}));
+
 vi.mock("@/lib/store", () => ({
+  enforceRouteRateLimit: enforceRouteRateLimitMock,
   pollAllViaEventBridge: vi.fn(async () => ({
     polledCount: 3,
     suppressedCount: 0,
@@ -122,5 +132,24 @@ describe("mutating API routes fail closed with 401 on unsigned POST", () => {
       })
     );
     expect(whWithUiToken.status).toBe(401);
+  });
+
+  it("returns 429 Too Many Requests when rate limit is exceeded", async () => {
+    enforceRouteRateLimitMock.mockResolvedValueOnce({
+      allowed: false,
+      retryAfterSec: 45,
+      limit: 8,
+      remaining: 0,
+    });
+    const uiToken = mintUiActionToken("unit-test-fogline-secret")!;
+    const pollLimited = await pollPOST(
+      new Request("http://localhost/api/poll", {
+        method: "POST",
+        headers: { "X-Fogline-Ui-Token": uiToken },
+        body: "{}",
+      })
+    );
+    expect(pollLimited.status).toBe(429);
+    expect(pollLimited.headers.get("Retry-After")).toBe("45");
   });
 });

@@ -375,6 +375,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
       alertRecord.isSeeded = true;
       alertRecord.dedupeMethod = "DEMO_SEED · baseline fixture";
       alertLog.push(alertRecord);
+      record.sentAlerts = [alertRecord];
       record.auditTrail.unshift({
         id: `evt-seed-sns-${raw.id}`,
         timestamp: seedTimestamp,

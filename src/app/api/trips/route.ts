@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { createTrip, getStoreSnapshot } from "@/lib/store";
+import {
+  createTrip,
+  enforceRouteRateLimit,
+  getStoreSnapshot,
+} from "@/lib/store";
 import type { CreateTripInput } from "@/lib/types";
 import { verifyMutatingRequest } from "@/lib/webhook-auth";
 
@@ -34,10 +38,11 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const rawBody = await request.text();
+    const uiToken = request.headers.get("x-fogline-ui-token");
     const auth = verifyMutatingRequest({
       rawBody,
       signatureHeader: request.headers.get("x-fogline-signature"),
-      uiTokenHeader: request.headers.get("x-fogline-ui-token"),
+      uiTokenHeader: uiToken,
       secret: process.env.WEBHOOK_SECRET,
     });
     if (!auth.ok) {
@@ -47,6 +52,25 @@ export async function POST(request: Request) {
           webhookAuth: auth.webhookAuth,
         },
         { status: 401 }
+      );
+    }
+
+    const rate = await enforceRouteRateLimit({
+      headers: request.headers,
+      uiToken,
+      routeGroup: "ui-action",
+      limitPerMinute: 8,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          error: `Rate limit exceeded (max ${rate.limit} mutating calls/min). Retry in ${rate.retryAfterSec}s.`,
+          rateLimited: true,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSec) },
+        }
       );
     }
 

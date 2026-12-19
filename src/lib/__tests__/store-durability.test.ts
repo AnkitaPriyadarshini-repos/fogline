@@ -1,0 +1,114 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DEFAULT_SNS_HOURLY_CAP,
+  resetMemorySnsCapForTests,
+} from "../dedupe-lock";
+import {
+  getStoreSnapshot,
+  pollAllViaEventBridge,
+  simulateTripDelay,
+} from "../store";
+
+vi.mock("../fog-weather", () => ({
+  fetchAllCorridorJunctionWeather: vi.fn(async () => ({})),
+}));
+
+describe("store durability: audit-trail eviction, reset semantics, and publish cap", () => {
+  beforeEach(() => {
+    delete globalThis.__foglineMemoryStore;
+    resetMemorySnsCapForTests();
+  });
+
+  it("13+ polls do not evict lastSnsMessageId or break alertCount === alertLog parity", async () => {
+    const sim = await simulateTripDelay({
+      tripId: "trip-bbs-hwh-ndls",
+      deltaMin: 50,
+    });
+    const issuedMsgId = sim.alertEntry?.snsMessageId;
+    expect(issuedMsgId).toBeTruthy();
+    expect(sim.trip.alertCount).toBe(1);
+
+    // Run 15 consecutive EventBridge polls (> 12-entry auditTrail cap)
+    for (let i = 0; i < 15; i += 1) {
+      await pollAllViaEventBridge();
+    }
+
+    const snap = await getStoreSnapshot();
+    const bbs = snap.trips.find((t) => t.id === "trip-bbs-hwh-ndls")!;
+    expect(bbs.auditTrail.length).toBe(12);
+    // Original SNS event is evicted from the 12-entry auditTrail, yet durable receipt persists
+    expect(
+      bbs.auditTrail.some((e) => e.detail.includes(issuedMsgId!))
+    ).toBe(false);
+    expect(bbs.lastSnsMessageId).toBe(issuedMsgId);
+    expect(bbs.sentAlerts?.length).toBe(1);
+
+    // Every trip's alertCount strictly equals its alertLog entry count
+    for (const trip of snap.trips) {
+      const tripAlerts = snap.alertLog.filter((a) => a.tripId === trip.id);
+      expect(tripAlerts.length).toBe(trip.alertCount);
+    }
+    expect(
+      snap.alertLog.find((a) => a.tripId === "trip-bbs-hwh-ndls")?.snsMessageId
+    ).toBe(issuedMsgId);
+  });
+
+  it("reset clears dedupe cooldown state without deleting sent-alert history", async () => {
+    const first = await simulateTripDelay({
+      tripId: "trip-bbs-hwh-ndls",
+      deltaMin: 50,
+    });
+    expect(first.trip.alertCount).toBe(1);
+    const firstMsgId = first.alertEntry?.snsMessageId;
+    expect(firstMsgId).toBeTruthy();
+
+    const resetRes = await simulateTripDelay({
+      tripId: "trip-bbs-hwh-ndls",
+      reset: true,
+    });
+    expect(resetRes.trip.evaluation.status).toBe("SAFE");
+    expect(resetRes.trip.currentDelayMin).toBe(5);
+    expect(resetRes.trip.lastAlertAt).toBeNull();
+    expect(resetRes.trip.lastAlertDelayMin).toBeNull();
+    // Sent-alert history preserved across reset
+    expect(resetRes.trip.alertCount).toBe(1);
+    expect(resetRes.trip.sentAlerts?.length).toBe(1);
+    expect(resetRes.trip.lastSnsMessageId).toBe(firstMsgId);
+
+    const snapAfterReset = await getStoreSnapshot();
+    const bbsAlerts = snapAfterReset.alertLog.filter(
+      (a) => a.tripId === "trip-bbs-hwh-ndls"
+    );
+    expect(bbsAlerts.length).toBe(1);
+
+    // Dedupe state was cleared, so a new surge fires a fresh alert cleanly
+    const second = await simulateTripDelay({
+      tripId: "trip-bbs-hwh-ndls",
+      deltaMin: 50,
+    });
+    expect(second.alertEntry?.suppressed).toBe(false);
+    expect(second.trip.alertCount).toBe(2);
+    expect(second.trip.sentAlerts?.length).toBe(2);
+  });
+
+  it("blocks additional alert dispatches once hourly publish cap is reached", async () => {
+    // Exhaust hourly publish cap via reset + re-trigger cycles on BBS
+    for (let i = 0; i < DEFAULT_SNS_HOURLY_CAP; i += 1) {
+      await simulateTripDelay({ tripId: "trip-bbs-hwh-ndls", reset: true });
+      const res = await simulateTripDelay({
+        tripId: "trip-bbs-hwh-ndls",
+        deltaMin: 50,
+      });
+      expect(res.alertEntry?.suppressed).toBe(false);
+    }
+
+    await simulateTripDelay({ tripId: "trip-bbs-hwh-ndls", reset: true });
+    const capped = await simulateTripDelay({
+      tripId: "trip-bbs-hwh-ndls",
+      deltaMin: 50,
+    });
+    expect(capped.alertEntry?.suppressed).toBe(true);
+    expect(capped.alertEntry?.reason).toContain("CAP_EXCEEDED");
+    expect(capped.trip.alertCount).toBe(DEFAULT_SNS_HOURLY_CAP);
+  });
+});

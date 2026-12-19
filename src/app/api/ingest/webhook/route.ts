@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { getStoreSnapshot, ingestExternalWebhook } from "@/lib/store";
+import {
+  enforceRouteRateLimit,
+  getStoreSnapshot,
+  ingestExternalWebhook,
+} from "@/lib/store";
 import type { IngestionSource } from "@/lib/types";
 import { verifyWebhookSignature } from "@/lib/webhook-auth";
 
@@ -35,6 +39,25 @@ export async function POST(request: Request) {
           webhookAuth: auth.webhookAuth,
         },
         { status: auth.status }
+      );
+    }
+
+    const rate = await enforceRouteRateLimit({
+      headers: request.headers,
+      uiToken: request.headers.get("x-fogline-signature"),
+      routeGroup: "webhook",
+      limitPerMinute: 20,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          error: `Webhook rate limit exceeded (max ${rate.limit} calls/min). Retry in ${rate.retryAfterSec}s.`,
+          rateLimited: true,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSec) },
+        }
       );
     }
 

@@ -76,18 +76,21 @@ describe("webhook-auth: fail-closed HMAC-SHA256 verification", () => {
     expect(tampered.webhookAuth).toBe("hmac-sha256-failed");
   });
 
-  it("verifies SSR-minted X-Fogline-Ui-Token and rejects expired or forged tokens", () => {
+  it("verifies rotating SSR-minted X-Fogline-Ui-Token and rejects expired or forged tokens", () => {
     const secret = "fogline-winter-hacks-secret";
     const now = 1_797_700_000_000;
-    const token = mintUiActionToken(secret, now);
-    expect(token).toBeTruthy();
-    expect(verifyUiActionToken(token, secret, now + 10_000)).toBe(true);
-    expect(verifyUiActionToken(token, secret, now + 13 * 3600_000)).toBe(
+    const tokenA = mintUiActionToken(secret, now);
+    const tokenB = mintUiActionToken(secret, now);
+    expect(tokenA).toBeTruthy();
+    expect(tokenB).toBeTruthy();
+    expect(tokenA).not.toBe(tokenB); // non-static random nonce per render
+    expect(verifyUiActionToken(tokenA, secret, now + 10_000)).toBe(true);
+    expect(verifyUiActionToken(tokenA, secret, now + 31 * 60_000)).toBe(
       false
     );
-    expect(verifyUiActionToken(`${now}.${"f".repeat(64)}`, secret, now)).toBe(
-      false
-    );
+    expect(
+      verifyUiActionToken(`${now}.abcdef123456.${"f".repeat(64)}`, secret, now)
+    ).toBe(false);
     expect(mintUiActionToken(undefined, now)).toBeNull();
   });
 

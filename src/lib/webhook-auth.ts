@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export type WebhookAuthState =
   | "hmac-sha256-verified"
@@ -15,17 +15,19 @@ export function computeHmacSha256Hex(rawBody: string, secret: string): string {
   return createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
 }
 
-const UI_TOKEN_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+const UI_TOKEN_MAX_AGE_MS = 30 * 60 * 1000;
 
 export function mintUiActionToken(
   secret?: string,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  nonceHex?: string
 ): string | null {
   const trimmed = secret?.trim();
   if (!trimmed) return null;
   const ts = String(Math.floor(nowMs));
-  const sig = computeHmacSha256Hex(`fogline-ui-action:${ts}`, trimmed);
-  return `${ts}.${sig}`;
+  const nonce = nonceHex ?? randomBytes(8).toString("hex");
+  const sig = computeHmacSha256Hex(`fogline-ui-action:${ts}:${nonce}`, trimmed);
+  return `${ts}.${nonce}.${sig}`;
 }
 
 export function verifyUiActionToken(
@@ -38,11 +40,11 @@ export function verifyUiActionToken(
   const raw = tokenHeader?.trim();
   if (!raw) return false;
 
-  const dotIdx = raw.indexOf(".");
-  if (dotIdx <= 0) return false;
-  const tsStr = raw.slice(0, dotIdx);
-  const providedSig = raw.slice(dotIdx + 1).toLowerCase();
-  if (!/^\d+$/.test(tsStr)) return false;
+  const parts = raw.split(".");
+  if (parts.length !== 3) return false;
+  const [tsStr, nonce, sigRaw] = parts;
+  const providedSig = sigRaw.toLowerCase();
+  if (!/^\d+$/.test(tsStr) || !/^[a-f0-9]{12,64}$/i.test(nonce)) return false;
 
   const ts = Number.parseInt(tsStr, 10);
   if (nowMs - ts > UI_TOKEN_MAX_AGE_MS || ts - nowMs > 60_000) {
@@ -50,7 +52,7 @@ export function verifyUiActionToken(
   }
 
   const expectedHex = computeHmacSha256Hex(
-    `fogline-ui-action:${tsStr}`,
+    `fogline-ui-action:${tsStr}:${nonce}`,
     trimmed
   ).toLowerCase();
   if (providedSig.length !== expectedHex.length) {

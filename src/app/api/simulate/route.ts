@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { getStoreSnapshot, simulateTripDelay } from "@/lib/store";
+import {
+  enforceRouteRateLimit,
+  getStoreSnapshot,
+  simulateTripDelay,
+} from "@/lib/store";
 import { verifyMutatingRequest } from "@/lib/webhook-auth";
 
 export const dynamic = "force-dynamic";
@@ -13,10 +17,11 @@ interface SimulateBody {
 export async function POST(request: Request) {
   try {
     const rawBody = await request.text();
+    const uiToken = request.headers.get("x-fogline-ui-token");
     const auth = verifyMutatingRequest({
       rawBody,
       signatureHeader: request.headers.get("x-fogline-signature"),
-      uiTokenHeader: request.headers.get("x-fogline-ui-token"),
+      uiTokenHeader: uiToken,
       secret: process.env.WEBHOOK_SECRET,
     });
     if (!auth.ok) {
@@ -26,6 +31,25 @@ export async function POST(request: Request) {
           webhookAuth: auth.webhookAuth,
         },
         { status: 401 }
+      );
+    }
+
+    const rate = await enforceRouteRateLimit({
+      headers: request.headers,
+      uiToken,
+      routeGroup: "ui-action",
+      limitPerMinute: 8,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        {
+          error: `Rate limit exceeded (max ${rate.limit} mutating calls/min). Retry in ${rate.retryAfterSec}s.`,
+          rateLimited: true,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSec) },
+        }
       );
     }
 

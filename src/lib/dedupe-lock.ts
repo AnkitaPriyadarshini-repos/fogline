@@ -1,7 +1,98 @@
-import { PutCommand } from "@aws-sdk/lib-dynamodb";
+import { PutCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 
 export interface DynamoPutSender {
   send: (command: PutCommand) => Promise<unknown>;
+}
+
+export interface DynamoCommandSender {
+  send: (command: PutCommand | UpdateCommand) => Promise<unknown>;
+}
+
+export const DEFAULT_SNS_HOURLY_CAP = 10;
+
+declare global {
+  var __foglineSnsHourlyCounts: Map<string, number> | undefined;
+}
+
+function getMemorySnsHourlyCounts(): Map<string, number> {
+  if (!globalThis.__foglineSnsHourlyCounts) {
+    globalThis.__foglineSnsHourlyCounts = new Map();
+  }
+  return globalThis.__foglineSnsHourlyCounts;
+}
+
+export function getSnsHourlyCapId(nowIso: string): string {
+  // e.g. "2026-12-19T15:10:00.000Z" -> "sns-cap#2026-12-19T15"
+  return `sns-cap#${nowIso.slice(0, 13)}`;
+}
+
+export async function acquireDynamoDbSnsPublishCap(params: {
+  client?: DynamoCommandSender | null;
+  tableName?: string | null;
+  capPerHour?: number;
+  nowIso: string;
+  nowSec?: number;
+}): Promise<{ allowed: boolean; capStatus: string }> {
+  const cap = params.capPerHour ?? DEFAULT_SNS_HOURLY_CAP;
+  const capId = getSnsHourlyCapId(params.nowIso);
+  const nowSec = params.nowSec ?? Math.floor(Date.now() / 1000);
+
+  if (params.client && params.tableName) {
+    try {
+      await params.client.send(
+        new UpdateCommand({
+          TableName: params.tableName,
+          Key: { id: capId },
+          UpdateExpression:
+            "SET itemType = :it, expiresAt = if_not_exists(expiresAt, :ttl), updatedAt = :nowIso ADD publishCount :one",
+          ConditionExpression:
+            "attribute_not_exists(publishCount) OR publishCount < :cap",
+          ExpressionAttributeValues: {
+            ":it": "SNS_CAP",
+            ":ttl": nowSec + 7200,
+            ":nowIso": params.nowIso,
+            ":one": 1,
+            ":cap": cap,
+          },
+        })
+      );
+      return {
+        allowed: true,
+        capStatus: `SNS hourly cap slot acquired (<${cap}/hr)`,
+      };
+    } catch (err) {
+      const errName = err instanceof Error ? err.name : "";
+      if (
+        errName === "ConditionalCheckFailedException" ||
+        (err instanceof Error &&
+          err.message.includes("ConditionalCheckFailedException"))
+      ) {
+        return {
+          allowed: false,
+          capStatus: `CAP_EXCEEDED — hourly SNS publish cap (${cap}/hr) reached`,
+        };
+      }
+      // Fall through to in-memory cap on transient DynamoDB error
+    }
+  }
+
+  const mem = getMemorySnsHourlyCounts();
+  const prev = mem.get(capId) ?? 0;
+  if (prev >= cap) {
+    return {
+      allowed: false,
+      capStatus: `CAP_EXCEEDED — hourly SNS publish cap (${cap}/hr) reached`,
+    };
+  }
+  mem.set(capId, prev + 1);
+  return {
+    allowed: true,
+    capStatus: `SNS hourly cap slot acquired (${prev + 1}/${cap} this hr)`,
+  };
+}
+
+export function resetMemorySnsCapForTests(): void {
+  globalThis.__foglineSnsHourlyCounts = new Map();
 }
 
 export function getDedupeLockId(tripId: string, delayMin: number): string {
