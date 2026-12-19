@@ -18,7 +18,7 @@ export function createSeedState(): {
     {
       id: "trip-bbs-hwh-ndls",
       corridorLabel: "BBS → HWH → NDLS",
-      corridorTag: "EASTERN COASTAL → HOWRAH GATEWAY",
+      corridorTag: "EAST COAST → EASTERN RLY · HOWRAH GATEWAY",
       fogCorridorLevel: "MODERATE",
       fogSeverityMultiplier: FOG_MULTIPLIER_BY_LEVEL.MODERATE,
       leg1: {
@@ -87,7 +87,7 @@ export function createSeedState(): {
     {
       id: "trip-hwh-cnb-ndls",
       corridorLabel: "HWH → CNB → NDLS",
-      corridorTag: "KANPUR DENSE FOG BELT",
+      corridorTag: "NORTH CENTRAL RLY · KANPUR INDO-GANGETIC FOG",
       fogCorridorLevel: "SEVERE",
       fogSeverityMultiplier: FOG_MULTIPLIER_BY_LEVEL.SEVERE,
       leg1: {
@@ -156,7 +156,7 @@ export function createSeedState(): {
     {
       id: "trip-lko-mb-dec",
       corridorLabel: "LKO → MB → DEC",
-      corridorTag: "MORADABAD TERAI VISIBILITY < 50M",
+      corridorTag: "NORTHERN RLY · MORADABAD TERAI FOG (< 50M)",
       fogCorridorLevel: "SEVERE",
       fogSeverityMultiplier: FOG_MULTIPLIER_BY_LEVEL.SEVERE,
       leg1: {

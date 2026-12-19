@@ -14,19 +14,27 @@ interface StationCoord {
   y: number;
   dx?: number;
   dy?: number;
+  anchor?: "start" | "middle" | "end";
+  zone?: string;
 }
 
+/**
+ * Geographic projection mapped onto a 600x260 schematic canvas:
+ *   Longitude 75°E -> 90°E  (x: 90 -> 510)
+ *   Latitude  30°N -> 19°N  (y: 35 -> 235)
+ * Zero distorted political borders — pure calibrated rail corridor schematic.
+ */
 const STATION_COORDS: Record<string, StationCoord> = {
-  DEC: { x: 168, y: 84, dx: -24, dy: 14 },
-  NDLS: { x: 186, y: 78, dx: -4, dy: -12 },
-  DLI: { x: 184, y: 74, dx: -4, dy: -12 },
-  MB: { x: 224, y: 76, dx: 0, dy: -12 },
-  LKO: { x: 274, y: 108, dx: 12, dy: -8 },
-  CNB: { x: 256, y: 122, dx: -22, dy: 15 },
-  PNBE: { x: 344, y: 124, dx: 6, dy: -10 },
-  HWH: { x: 422, y: 174, dx: 14, dy: 4 },
-  SDAH: { x: 426, y: 172, dx: 14, dy: 4 },
-  BBS: { x: 386, y: 224, dx: 14, dy: 6 },
+  DEC: { x: 148, y: 66, dx: -10, dy: 14, anchor: "end", zone: "NR" },
+  NDLS: { x: 156, y: 60, dx: -10, dy: -8, anchor: "end", zone: "NR" },
+  DLI: { x: 156, y: 56, dx: -10, dy: -10, anchor: "end", zone: "NR" },
+  MB: { x: 204, y: 58, dx: 0, dy: -12, anchor: "middle", zone: "NR" },
+  LKO: { x: 268, y: 94, dx: 10, dy: -6, anchor: "start", zone: "NR" },
+  CNB: { x: 252, y: 106, dx: -10, dy: 14, anchor: "end", zone: "NCR" },
+  PNBE: { x: 382, y: 118, dx: 8, dy: -8, anchor: "start", zone: "ECR" },
+  HWH: { x: 468, y: 170, dx: 10, dy: 4, anchor: "start", zone: "ER" },
+  SDAH: { x: 472, y: 168, dx: 10, dy: 4, anchor: "start", zone: "ER" },
+  BBS: { x: 400, y: 214, dx: 10, dy: 8, anchor: "start", zone: "ECoR" },
 };
 
 function getCoord(code: string, fallbackIndex: number): StationCoord {
@@ -37,10 +45,11 @@ function getCoord(code: string, fallbackIndex: number): StationCoord {
     y: 95 + ((fallbackIndex * 31) % 90),
     dx: 0,
     dy: -10,
+    anchor: "middle",
   };
 }
 
-function buildCurvedPath(a: StationCoord, b: StationCoord, arcLift = -18): string {
+function buildCurvedPath(a: StationCoord, b: StationCoord, arcLift = -14): string {
   const mx = (a.x + b.x) / 2;
   const my = (a.y + b.y) / 2 + arcLift;
   return `M ${a.x} ${a.y} Q ${mx} ${my} ${b.x} ${b.y}`;
@@ -74,13 +83,13 @@ export function IndiaFogMap({
 }: IndiaFogMapProps) {
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-center">
-      {/* Inline SVG Silhouette of North & East India */}
+      {/* Minimal Calibrated North & East India Rail Corridor Schematic */}
       <div className="relative overflow-hidden rounded-xl border border-white/10 bg-[#070C17] p-2 lg:col-span-8">
         <svg
-          viewBox="0 0 600 260"
+          viewBox="0 0 600 250"
           className="h-52 w-full sm:h-60"
           role="img"
-          aria-label="Interactive North and East India winter fog corridor map"
+          aria-label="Calibrated North and East India rail corridor schematic"
         >
           <defs>
             <radialGradient id="fogGlowRed" cx="50%" cy="50%" r="50%">
@@ -95,15 +104,19 @@ export function IndiaFogMap({
               <stop offset="0%" stopColor="#10B981" stopOpacity="0.35" />
               <stop offset="100%" stopColor="#10B981" stopOpacity="0" />
             </radialGradient>
+            <linearGradient id="bayCoast" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#0EA5E9" stopOpacity="0.02" />
+              <stop offset="100%" stopColor="#0EA5E9" stopOpacity="0.11" />
+            </linearGradient>
           </defs>
 
-          {/* Subtle Cartographic Grid */}
-          {[60, 120, 180, 240].map((y) => (
+          {/* Subtle Lat/Lon Graticule */}
+          {[50, 100, 150, 200].map((y) => (
             <line
               key={`h-${y}`}
-              x1="0"
+              x1="24"
               y1={y}
-              x2="600"
+              x2="576"
               y2={y}
               stroke="rgba(148,163,184,0.08)"
               strokeDasharray="3 5"
@@ -113,42 +126,58 @@ export function IndiaFogMap({
             <line
               key={`v-${x}`}
               x1={x}
-              y1="0"
+              y1="20"
               x2={x}
-              y2="260"
+              y2="235"
               stroke="rgba(148,163,184,0.08)"
               strokeDasharray="3 5"
             />
           ))}
 
-          {/* Stylized North, Central & East India Silhouette */}
+          {/* Schematic East Coast & Bay of Bengal Reference Arc */}
           <path
-            d="M 140 16 L 195 14 L 222 36 L 245 48 L 288 76 L 348 92 L 392 86 L 444 74 L 478 96 L 496 128 L 456 154 L 434 176 L 418 208 L 386 238 L 344 252 L 154 250 L 96 206 L 78 162 L 94 118 L 118 76 L 128 42 Z"
-            fill="rgba(30, 41, 59, 0.48)"
-            stroke="rgba(148, 163, 184, 0.25)"
-            strokeWidth="1.25"
+            d="M 380 245 Q 418 205 478 175 L 580 175 L 580 245 Z"
+            fill="url(#bayCoast)"
           />
+          <path
+            d="M 380 245 Q 418 205 486 172"
+            fill="none"
+            stroke="rgba(56, 189, 248, 0.25)"
+            strokeWidth="1.2"
+            strokeDasharray="2 3"
+          />
+          <text
+            x="512"
+            y="222"
+            textAnchor="middle"
+            fill="rgba(125, 211, 252, 0.45)"
+            fontSize="8"
+            fontFamily="JetBrains Mono, monospace"
+            letterSpacing="1.2"
+          >
+            BAY OF BENGAL
+          </text>
 
           {/* Indo-Gangetic Winter Fog Belt Band */}
           <ellipse
-            cx="265"
-            cy="102"
-            rx="145"
-            ry="34"
-            fill="rgba(248, 250, 252, 0.045)"
-            stroke="rgba(248, 250, 252, 0.08)"
+            cx="268"
+            cy="90"
+            rx="155"
+            ry="38"
+            fill="rgba(248, 250, 252, 0.04)"
+            stroke="rgba(248, 250, 252, 0.1)"
             strokeDasharray="4 4"
           />
           <text
-            x="265"
-            y="62"
+            x="300"
+            y="20"
             textAnchor="middle"
-            fill="rgba(148, 163, 184, 0.65)"
+            fill="rgba(148, 163, 184, 0.7)"
             fontSize="8.5"
             fontFamily="JetBrains Mono, monospace"
-            letterSpacing="1.5"
+            letterSpacing="1.4"
           >
-            INDO-GANGETIC DENSE FOG CORRIDOR
+            RAIL CORRIDOR SCHEMATIC · NORTH &amp; EAST INDIA (20°N–30°N · 77°E–89°E)
           </text>
 
           {/* Corridor Arcs & Interactive Junction Nodes */}
@@ -173,7 +202,7 @@ export function IndiaFogMap({
               >
                 {/* Leg 1 Arc */}
                 <path
-                  d={buildCurvedPath(p1, pMid, -16)}
+                  d={buildCurvedPath(p1, pMid, -12)}
                   fill="none"
                   stroke={color.stroke}
                   strokeWidth={isSelected ? 2.6 : 1.8}
@@ -182,7 +211,7 @@ export function IndiaFogMap({
                 />
                 {/* Leg 2 Arc */}
                 <path
-                  d={buildCurvedPath(pMid, p2, -22)}
+                  d={buildCurvedPath(pMid, p2, idx === 0 ? -8 : -16)}
                   fill="none"
                   stroke={color.stroke}
                   strokeWidth={isSelected ? 2.6 : 1.8}
@@ -195,6 +224,7 @@ export function IndiaFogMap({
                 <text
                   x={p1.x + (p1.dx ?? 0)}
                   y={p1.y + (p1.dy ?? -8)}
+                  textAnchor={p1.anchor ?? "middle"}
                   fill="#94A3B8"
                   fontSize="9"
                   fontWeight="600"
@@ -208,6 +238,7 @@ export function IndiaFogMap({
                 <text
                   x={p2.x + (p2.dx ?? 0)}
                   y={p2.y + (p2.dy ?? -8)}
+                  textAnchor={p2.anchor ?? "middle"}
                   fill="#94A3B8"
                   fontSize="9"
                   fontWeight="600"
@@ -253,6 +284,7 @@ export function IndiaFogMap({
                 <text
                   x={pMid.x + (pMid.dx ?? 0)}
                   y={pMid.y + (pMid.dy ?? -10)}
+                  textAnchor={pMid.anchor ?? "middle"}
                   fill="#FFFFFF"
                   fontSize="9.5"
                   fontWeight="700"
@@ -294,7 +326,8 @@ export function IndiaFogMap({
               </div>
               <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-slate-400">
                 <span>
-                  Junction: <strong className="text-slate-200">{trip.leg1.toCode}</strong>
+                  Junction:{" "}
+                  <strong className="text-slate-200">{trip.leg1.toCode}</strong>
                 </span>
                 <span style={{ color: color.fill }} className="font-semibold">
                   +{trip.currentDelayMin}m · MARGIN{" "}
