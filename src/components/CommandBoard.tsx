@@ -928,8 +928,9 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
               (CC BY 4.0 — non-commercial hackathon use; production requires a
               commercial plan or IMD/METAR feed).
             </span>
-            <span className="font-semibold text-slate-700">
-              LIVE WEATHER + SCENARIO TRAIN SIMULATION
+            <span className="font-medium text-slate-700">
+              Scenario timetable shifted to the current time; train numbers and
+              routes are real, clock times are illustrative.
             </span>
           </div>
         </footer>

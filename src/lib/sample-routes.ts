@@ -44,7 +44,7 @@ export function getSeedScheduleMap(
 > {
   return {
     "trip-bbs-hwh-ndls": {
-      leg1Dep: buildRelativeOffsetIstIso(-360, referenceNow),
+      leg1Dep: buildRelativeOffsetIstIso(-325, referenceNow),
       leg1Arr: buildRelativeOffsetIstIso(90, referenceNow),
       leg2Dep: buildRelativeOffsetIstIso(165, referenceNow),
       leg2Arr: buildRelativeOffsetIstIso(1200, referenceNow),
@@ -64,7 +64,7 @@ export function getSeedScheduleMap(
       ],
     },
     "trip-hwh-cnb-ndls": {
-      leg1Dep: buildRelativeOffsetIstIso(-820, referenceNow),
+      leg1Dep: buildRelativeOffsetIstIso(-560, referenceNow),
       leg1Arr: buildRelativeOffsetIstIso(60, referenceNow),
       leg2Dep: buildRelativeOffsetIstIso(155, referenceNow),
       leg2Arr: buildRelativeOffsetIstIso(525, referenceNow),
