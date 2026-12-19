@@ -78,8 +78,8 @@ export function TopBar({
             <span
               title={
                 isAwsLive
-                  ? `Backend: Live AWS (DynamoDB + EventBridge + Lambda + SNS) | LIVE Weather: Open-Meteo.com (CC BY 4.0) | SCENARIO: Replayable fog & train delays · ${region} · Synced ${syncedAgo}`
-                  : `Simulation Fallback · LIVE Weather: Open-Meteo.com (CC BY 4.0) | SCENARIO: Replayable fog & train delays · ${region} · Synced ${syncedAgo}`
+                  ? `AWS Backend: ${region} (DynamoDB + EventBridge + Lambda + SNS) · Weather: Open-Meteo.com (CC BY 4.0) · Synced ${syncedAgo}`
+                  : `Simulation Fallback · AWS Region: ${region} · Weather: Open-Meteo.com (CC BY 4.0) · Synced ${syncedAgo}`
               }
               className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
                 isAwsLive
@@ -99,9 +99,8 @@ export function TopBar({
                   }`}
                 />
               </span>
-              <span>{isAwsLive ? "AWS LIVE" : "SIM MODE"}</span>
-              <span className="text-white/50">·</span>
-              <span className="text-white/90">{region}</span>
+              <span className="hidden sm:inline">Live Weather · Simulated Timetable</span>
+              <span className="sm:hidden">{isAwsLive ? "AWS LIVE" : "SIM"}</span>
             </span>
           </div>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { formatSignedMinutes } from "@/lib/format";
+import { formatSignedMinutes, STATUS_STYLES } from "@/lib/format";
 import type { RiskStatus, TripRecord } from "@/lib/types";
 
 interface IndiaFogMapProps {
@@ -321,7 +321,7 @@ export function IndiaFogMap({
                 <span
                   className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold ${color.badge}`}
                 >
-                  {trip.evaluation.status}
+                  {STATUS_STYLES[trip.evaluation.status].label}
                 </span>
               </div>
               <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-slate-400">

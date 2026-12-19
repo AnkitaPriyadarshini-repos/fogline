@@ -195,7 +195,7 @@ describe("risk-engine: fallback train picker", () => {
     expect(picked).not.toBeNull();
     expect(picked?.trainNumber).toBe("15909");
     expect(picked?.arrivalAfterTransferMin).toBe(65);
-    expect(picked?.connectionMarginMin).toBe(47);
+    expect(picked?.connectionMarginMin).toBe(32);
   });
 
   it("returns null when no fallback departs after transfer + 15m", () => {

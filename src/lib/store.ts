@@ -10,6 +10,10 @@ import {
   ScanCommand,
 } from "@aws-sdk/lib-dynamodb";
 import runtimeConfigJson from "./amplify-runtime-config.json";
+import {
+  acquireDynamoDbDedupeLock,
+  releaseDynamoDbDedupeLock,
+} from "./dedupe-lock";
 import { fetchAllCorridorJunctionWeather } from "./fog-weather";
 import {
   buildSnsAlertPayload,
@@ -150,8 +154,82 @@ function createCorrelationId(prefix = "evt"): string {
  * Keep the 3 canonical demo corridors anchored to today's IST date and verified
  * route metadata without resetting live delay/alert counters stored in DynamoDB.
  */
-function reanchorDemoTrips(trips: TripRecord[]): TripRecord[] {
-  const schedules = getSeedScheduleMap();
+const SANDBOX_RECIPIENT_PLACEHOLDER = "(configured sandbox SNS recipient)";
+
+function sanitizeEmailField(value: string | undefined): string {
+  if (!value) return SANDBOX_RECIPIENT_PLACEHOLDER;
+  if (value.includes("@") || value.startsWith("arn:")) {
+    return SANDBOX_RECIPIENT_PLACEHOLDER;
+  }
+  return value;
+}
+
+function sanitizeCorridorTag(tag: string): string {
+  return tag.startsWith("[Scenario]") ? tag : `[Scenario] ${tag}`;
+}
+
+function sanitizeSeatSummary(summary: string): string {
+  return summary.includes("(illustrative)")
+    ? summary
+    : `${summary} (illustrative)`;
+}
+
+function sanitizeTripForPublic(trip: TripRecord): TripRecord {
+  return {
+    ...trip,
+    corridorTag: sanitizeCorridorTag(trip.corridorTag),
+    alertEmail: SANDBOX_RECIPIENT_PLACEHOLDER,
+    lastEvaluatedAt: trip.lastEvaluatedAt ?? trip.updatedAt,
+    candidateFallbacks: trip.candidateFallbacks.map((fb) => ({
+      ...fb,
+      seatClassSummary: sanitizeSeatSummary(fb.seatClassSummary),
+    })),
+    evaluation: trip.evaluation.selectedFallback
+      ? {
+          ...trip.evaluation,
+          selectedFallback: {
+            ...trip.evaluation.selectedFallback,
+            seatClassSummary: sanitizeSeatSummary(
+              trip.evaluation.selectedFallback.seatClassSummary
+            ),
+          },
+        }
+      : trip.evaluation,
+  };
+}
+
+function sanitizeAlertForPublic(
+  alert: AlertDispatchRecord
+): AlertDispatchRecord {
+  return {
+    ...alert,
+    recipientEmail: sanitizeEmailField(alert.recipientEmail),
+  };
+}
+
+function sanitizeTrace(trace: ExecutionTrace): ExecutionTrace {
+  return {
+    ...trace,
+    dynamoDb: {
+      ...trace.dynamoDb,
+      tableName: trace.dynamoDb.status === "WRITTEN" ? "FoglineTrips" : trace.dynamoDb.tableName,
+    },
+    lambda: {
+      ...trace.lambda,
+      functionName: trace.lambda.invoked ? "risk-evaluator" : trace.lambda.functionName,
+    },
+    sns: {
+      ...trace.sns,
+      topicArn: trace.sns.topicArn ? "fogline-alerts" : null,
+    },
+  };
+}
+
+function reanchorDemoTrips(
+  trips: TripRecord[],
+  referenceNow: Date = new Date()
+): TripRecord[] {
+  const schedules = getSeedScheduleMap(referenceNow);
   return trips.map((trip) => {
     const sched = schedules[trip.id];
     if (!sched) return trip;
@@ -232,98 +310,30 @@ async function enrichTripsWithLiveWeather(
   }));
 }
 
-function getDedupeLockId(tripId: string, delayMin: number): string {
-  const bucket = Math.floor(Math.max(0, delayMin) / 30) * 30;
-  return `dedupe#${tripId}#bucket-${bucket}`;
-}
-
-async function acquireDynamoDbDedupeLock(params: {
-  client: DynamoDBDocumentClient;
-  tableName: string;
-  tripId: string;
-  currentDelayMin: number;
-  dedupeKey: string;
-  nowIso: string;
-}): Promise<{ acquired: boolean; lockStatus: string }> {
-  const nowSec = Math.floor(Date.now() / 1000);
-  const lockId = getDedupeLockId(params.tripId, params.currentDelayMin);
-  try {
-    await params.client.send(
-      new PutCommand({
-        TableName: params.tableName,
-        Item: {
-          id: lockId,
-          itemType: "ALERT_LOCK",
-          tripId: params.tripId,
-          dedupeKey: params.dedupeKey,
-          expiresAt: nowSec + 1800, // 30-min durable cooldown window
-          updatedAt: params.nowIso,
-        },
-        ConditionExpression:
-          "attribute_not_exists(id) OR expiresAt < :nowSec",
-        ExpressionAttributeValues: {
-          ":nowSec": nowSec,
-        },
-      })
-    );
-    return { acquired: true, lockStatus: "SENT · conditional write acquired" };
-  } catch (err) {
-    const errName = err instanceof Error ? err.name : "";
-    if (
-      errName === "ConditionalCheckFailedException" ||
-      (err instanceof Error &&
-        err.message.includes("ConditionalCheckFailedException"))
-    ) {
-      return {
-        acquired: false,
-        lockStatus: "DEDUPLICATED — ConditionalCheckFailedException",
-      };
-    }
-    // Unexpected transient lock failure: do not mask; fall back to state-machine decision
-    return {
-      acquired: true,
-      lockStatus: "SENT · state-machine fallback",
-    };
-  }
-}
-
-async function releaseDynamoDbDedupeLock(params: {
-  client: DynamoDBDocumentClient;
-  tableName: string;
-  tripId: string;
-  delayMin: number | null;
-  nowIso: string;
-}): Promise<void> {
-  if (params.delayMin === null) return;
-  const lockId = getDedupeLockId(params.tripId, params.delayMin);
-  try {
-    await params.client.send(
-      new PutCommand({
-        TableName: params.tableName,
-        Item: {
-          id: lockId,
-          itemType: "ALERT_LOCK",
-          tripId: params.tripId,
-          expiresAt: 0,
-          updatedAt: params.nowIso,
-        },
-      })
-    );
-  } catch {
-    // Non-fatal on reset
-  }
-}
-
 function hydrateAlertLogFromTrips(
   trips: TripRecord[],
   currentLog: AlertDispatchRecord[],
   transport: "AWS SNS" | "SIMULATION SNS"
 ): AlertDispatchRecord[] {
-  if (currentLog.length > 0) return currentLog;
-  const derived: AlertDispatchRecord[] = [];
+  const logByTrip = new Map<string, AlertDispatchRecord[]>();
+  for (const entry of currentLog) {
+    const arr = logByTrip.get(entry.tripId) ?? [];
+    arr.push(sanitizeAlertForPublic(entry));
+    logByTrip.set(entry.tripId, arr);
+  }
+
+  const reconciled: AlertDispatchRecord[] = [...currentLog.map(sanitizeAlertForPublic)];
+
   for (const trip of trips) {
-    if (trip.alertCount > 0 || trip.evaluation.status === "MISS_LIKELY") {
+    const existingForTrip = logByTrip.get(trip.id) ?? [];
+    const sentCount = existingForTrip.filter((e) => !e.suppressed).length;
+
+    if (trip.alertCount > sentCount || (trip.alertCount > 0 && existingForTrip.length === 0)) {
       const snsEvt = trip.auditTrail.find((e) => e.source === "SNS");
+      const isSeededEvent =
+        Boolean(snsEvt?.id.startsWith("evt-seed-sns-")) ||
+        snsEvt?.action.includes("DEMO_SEED") ||
+        (trip.id === "trip-lko-mb-dec" && !snsEvt?.detail.includes("MessageId:"));
       const msgMatch = snsEvt?.detail.match(/MessageId:\s*([^\s|]+)/i);
       const decision = evaluateAlertDeduplication({
         tripId: trip.id,
@@ -338,14 +348,22 @@ function hydrateAlertLogFromTrips(
         evaluation: trip.evaluation,
         decision,
         previousStatus: "WATCH",
-        transport,
+        transport: isSeededEvent ? "DEMO_SEED" : transport,
         nowIso: trip.lastAlertAt ?? trip.updatedAt,
       });
-      built.snsMessageId = msgMatch?.[1] ?? "aws-sns-persisted";
-      derived.push(built);
+      built.recipientEmail = SANDBOX_RECIPIENT_PLACEHOLDER;
+      if (isSeededEvent) {
+        built.isSeeded = true;
+        built.snsMessageId = undefined;
+        built.dedupeMethod = "DEMO_SEED · baseline fixture";
+      } else {
+        built.snsMessageId = msgMatch?.[1];
+      }
+      reconciled.push(built);
     }
   }
-  return derived;
+
+  return reconciled.slice(0, 25);
 }
 
 function applySimulationToTrip(
@@ -382,6 +400,7 @@ function applySimulationToTrip(
         evaluation.status === "MISS_LIKELY" ? trip.lastAlertDelayMin : null,
       evaluation,
       auditTrail: [resetAudit, ...trip.auditTrail].slice(0, 12),
+      lastEvaluatedAt: nowIso,
       updatedAt: nowIso,
     };
     return { updatedTrip, alertEntry: null };
@@ -448,6 +467,7 @@ function applySimulationToTrip(
     alertCount: decision.shouldAlert ? trip.alertCount + 1 : trip.alertCount,
     evaluation,
     auditTrail: [...newEvents, ...trip.auditTrail].slice(0, 12),
+    lastEvaluatedAt: nowIso,
     updatedAt: nowIso,
   };
 
@@ -473,7 +493,7 @@ function buildFallbackCandidatesForTrip(input: CreateTripInput): FallbackTrain[]
       scheduledDep: new Date(baseDep + 80 * 60_000).toISOString(),
       scheduledArr: new Date(baseDep + 80 * 60_000 + durationMs).toISOString(),
       platform: "PF-04",
-      seatClassSummary: "2A / 3A Available",
+      seatClassSummary: "2A / 3A Available (illustrative)",
     },
     {
       trainNumber: `${Number.parseInt(input.leg2TrainNumber, 10) + 28 || 12920}`,
@@ -483,16 +503,33 @@ function buildFallbackCandidatesForTrip(input: CreateTripInput): FallbackTrain[]
       scheduledDep: new Date(baseDep + 165 * 60_000).toISOString(),
       scheduledArr: new Date(baseDep + 165 * 60_000 + durationMs).toISOString(),
       platform: "PF-06",
-      seatClassSummary: "3A / SL Available",
+      seatClassSummary: "3A / SL Available (illustrative)",
     },
   ];
+}
+
+export function getHealthStatus(): {
+  status: "ok";
+  mode: BackendMode;
+  region: string;
+  timestamp: string;
+} {
+  const aws = resolveAwsConfig();
+  const isAwsLive = Boolean(aws.tableName && hasUsableAwsCredentials());
+  return {
+    status: "ok",
+    mode: isAwsLive ? "AWS LIVE" : "SIMULATION FALLBACK",
+    region: aws.region,
+    timestamp: new Date().toISOString(),
+  };
 }
 
 export async function getStoreSnapshot(): Promise<StoreSnapshot> {
   const aws = resolveAwsConfig();
   const mem = getMemoryStore();
   const hasCredentials = hasUsableAwsCredentials();
-  let lastAwsError: string | undefined;
+  const now = new Date();
+  const nowIso = now.toISOString();
 
   if (aws.tableName && hasCredentials) {
     try {
@@ -509,7 +546,7 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
 
       if (items.length === 0) {
         // Seed initial 3 corridors into DynamoDB on first boot
-        const seeded = createSeedState();
+        const seeded = createSeedState(now);
         for (const item of seeded.trips) {
           await client.send(
             new PutCommand({ TableName: aws.tableName, Item: item })
@@ -519,10 +556,13 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
       }
 
       const normalizedTrips = await enrichTripsWithLiveWeather(
-        reanchorDemoTrips(items)
+        reanchorDemoTrips(items, now)
+      );
+      const publicTrips = sortTripsByPriority(
+        normalizedTrips.map(sanitizeTripForPublic)
       );
       const alertLog = hydrateAlertLogFromTrips(
-        normalizedTrips,
+        publicTrips,
         mem.alertLog,
         "AWS SNS"
       );
@@ -530,33 +570,33 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
       return {
         mode: "AWS LIVE",
         region: aws.region,
-        trips: sortTripsByPriority(normalizedTrips),
+        count: publicTrips.length,
+        trips: publicTrips,
         alertLog,
-        lastPolledAt: new Date().toISOString(),
-        diagnostics: {
-          hasTableName: true,
-          hasTopicArn: Boolean(aws.topicArn),
-          hasLambdaName: Boolean(aws.lambdaName),
-          hasCredentials,
-          tableName: aws.tableName,
-          topicArn: aws.topicArn,
-          lambdaName: aws.lambdaName,
+        lastPolledAt: nowIso,
+        serviceHealth: {
+          storage: true,
+          evaluator: Boolean(aws.lambdaName),
+          alerts: Boolean(aws.topicArn),
+          scheduler: true,
         },
       };
     } catch (error) {
-      lastAwsError = error instanceof Error ? error.message : String(error);
       console.warn(
         "[fogline/store] DynamoDB unavailable, falling back to SIMULATION FALLBACK:",
-        lastAwsError
+        error instanceof Error ? error.message : String(error)
       );
     }
   }
 
   const normalizedMemTrips = await enrichTripsWithLiveWeather(
-    reanchorDemoTrips(mem.trips)
+    reanchorDemoTrips(mem.trips, now)
+  );
+  const publicMemTrips = sortTripsByPriority(
+    normalizedMemTrips.map(sanitizeTripForPublic)
   );
   const memAlertLog = hydrateAlertLogFromTrips(
-    normalizedMemTrips,
+    publicMemTrips,
     mem.alertLog,
     "SIMULATION SNS"
   );
@@ -564,18 +604,15 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
   return {
     mode: "SIMULATION FALLBACK",
     region: aws.region,
-    trips: sortTripsByPriority(normalizedMemTrips),
+    count: publicMemTrips.length,
+    trips: publicMemTrips,
     alertLog: memAlertLog,
     lastPolledAt: mem.lastPolledAt,
-    diagnostics: {
-      hasTableName: Boolean(aws.tableName),
-      hasTopicArn: Boolean(aws.topicArn),
-      hasLambdaName: Boolean(aws.lambdaName),
-      hasCredentials,
-      tableName: aws.tableName,
-      topicArn: aws.topicArn,
-      lambdaName: aws.lambdaName,
-      lastAwsError,
+    serviceHealth: {
+      storage: false,
+      evaluator: false,
+      alerts: false,
+      scheduler: false,
     },
   };
 }
@@ -606,7 +643,7 @@ export async function createTrip(input: CreateTripInput): Promise<{
   const baseTrip: Omit<TripRecord, "evaluation" | "auditTrail" | "updatedAt"> = {
     id,
     corridorLabel: `${fromCode} → ${transferCode} → ${toCode}`,
-    corridorTag: `${fogLevel} WINTER FOG CORRIDOR`,
+    corridorTag: `[Scenario] ${fogLevel} WINTER FOG CORRIDOR`,
     fogCorridorLevel: fogLevel,
     fogSeverityMultiplier: multiplier,
     leg1: {
@@ -658,6 +695,7 @@ export async function createTrip(input: CreateTripInput): Promise<{
     ...baseTrip,
     evaluation,
     auditTrail,
+    lastEvaluatedAt: nowIso,
     updatedAt: nowIso,
   };
 
@@ -762,7 +800,12 @@ export async function createTrip(input: CreateTripInput): Promise<{
     },
   };
 
-  return { trip, mode, alertEntry, executionTrace };
+  return {
+    trip: sanitizeTripForPublic(trip),
+    mode,
+    alertEntry: alertEntry ? sanitizeAlertForPublic(alertEntry) : null,
+    executionTrace: sanitizeTrace(executionTrace),
+  };
 }
 
 export async function simulateTripDelay(params: {
@@ -777,7 +820,8 @@ export async function simulateTripDelay(params: {
 }> {
   const aws = resolveAwsConfig();
   const mem = getMemoryStore();
-  const nowIso = new Date().toISOString();
+  const now = new Date();
+  const nowIso = now.toISOString();
   const eventId = createCorrelationId(params.reset ? "evt-reset" : "evt-sim");
 
   if (aws.tableName && hasUsableAwsCredentials()) {
@@ -796,7 +840,7 @@ export async function simulateTripDelay(params: {
       }
 
       if (existingTrip) {
-        [existingTrip] = reanchorDemoTrips([existingTrip]);
+        [existingTrip] = reanchorDemoTrips([existingTrip], now);
 
         let lambdaInvoked = false;
         let lambdaStatusCode: number | undefined;
@@ -954,10 +998,10 @@ export async function simulateTripDelay(params: {
         };
 
         return {
-          trip: updatedTrip,
-          alertEntry,
+          trip: sanitizeTripForPublic(updatedTrip),
+          alertEntry: alertEntry ? sanitizeAlertForPublic(alertEntry) : null,
           mode: "AWS LIVE",
-          executionTrace,
+          executionTrace: sanitizeTrace(executionTrace),
         };
       }
     } catch (error) {
@@ -972,7 +1016,7 @@ export async function simulateTripDelay(params: {
   if (!target) {
     throw new Error(`Trip not found: ${params.tripId}`);
   }
-  const [reanchoredTarget] = reanchorDemoTrips([target]);
+  const [reanchoredTarget] = reanchorDemoTrips([target], now);
   const simStart = performance.now();
 
   const { updatedTrip, alertEntry } = applySimulationToTrip(
@@ -1025,10 +1069,10 @@ export async function simulateTripDelay(params: {
   };
 
   return {
-    trip: updatedTrip,
-    alertEntry,
+    trip: sanitizeTripForPublic(updatedTrip),
+    alertEntry: alertEntry ? sanitizeAlertForPublic(alertEntry) : null,
     mode: "SIMULATION FALLBACK",
-    executionTrace,
+    executionTrace: sanitizeTrace(executionTrace),
   };
 }
 
@@ -1040,7 +1084,8 @@ export async function pollAllViaEventBridge(): Promise<{
 }> {
   const aws = resolveAwsConfig();
   const mem = getMemoryStore();
-  const nowIso = new Date().toISOString();
+  const now = new Date();
+  const nowIso = now.toISOString();
   const eventId = createCorrelationId("evt-eb");
 
   function applyPollAudit(
@@ -1093,6 +1138,7 @@ export async function pollAllViaEventBridge(): Promise<{
         ...trip,
         evaluation,
         auditTrail: [...events, ...trip.auditTrail].slice(0, 12),
+        lastEvaluatedAt: nowIso,
         updatedAt: nowIso,
       },
       suppressedAlert,
@@ -1140,7 +1186,8 @@ export async function pollAllViaEventBridge(): Promise<{
       const items = reanchorDemoTrips(
         filterTripRecords(
           (scan.Items ?? []) as Array<Record<string, unknown>>
-        )
+        ),
+        now
       );
       const updatedItems: TripRecord[] = [];
       let dedupeMethodSummary: string | undefined;
@@ -1215,17 +1262,33 @@ export async function pollAllViaEventBridge(): Promise<{
         },
       };
 
+      const publicLiveTrips = sortTripsByPriority(
+        enrichedItems.map(sanitizeTripForPublic)
+      );
+      const reconciledLiveLog = hydrateAlertLogFromTrips(
+        publicLiveTrips,
+        mem.alertLog,
+        "AWS SNS"
+      );
+
       return {
         snapshot: {
           mode: "AWS LIVE",
           region: aws.region,
-          trips: sortTripsByPriority(enrichedItems),
-          alertLog: mem.alertLog,
+          count: publicLiveTrips.length,
+          trips: publicLiveTrips,
+          alertLog: reconciledLiveLog,
           lastPolledAt: nowIso,
+          serviceHealth: {
+            storage: true,
+            evaluator: Boolean(aws.lambdaName),
+            alerts: Boolean(aws.topicArn),
+            scheduler: true,
+          },
         },
         polledCount: enrichedItems.length,
         suppressedCount,
-        executionTrace,
+        executionTrace: sanitizeTrace(executionTrace),
       };
     } catch (error) {
       console.warn(
@@ -1237,7 +1300,7 @@ export async function pollAllViaEventBridge(): Promise<{
 
   const pollStart = performance.now();
   const updatedTrips: TripRecord[] = [];
-  for (const trip of reanchorDemoTrips(mem.trips)) {
+  for (const trip of reanchorDemoTrips(mem.trips, now)) {
     const { updated, suppressedAlert } = applyPollAudit(
       trip,
       "SIMULATION SNS"
@@ -1252,18 +1315,33 @@ export async function pollAllViaEventBridge(): Promise<{
   const enrichedMemPollTrips = await enrichTripsWithLiveWeather(updatedTrips);
   mem.trips = enrichedMemPollTrips;
   mem.lastPolledAt = nowIso;
+  const publicSimTrips = sortTripsByPriority(
+    enrichedMemPollTrips.map(sanitizeTripForPublic)
+  );
+  const reconciledSimLog = hydrateAlertLogFromTrips(
+    publicSimTrips,
+    mem.alertLog,
+    "SIMULATION SNS"
+  );
 
   return {
     snapshot: {
       mode: "SIMULATION FALLBACK",
       region: aws.region,
-      trips: sortTripsByPriority(enrichedMemPollTrips),
-      alertLog: mem.alertLog,
+      count: publicSimTrips.length,
+      trips: publicSimTrips,
+      alertLog: reconciledSimLog,
       lastPolledAt: nowIso,
+      serviceHealth: {
+        storage: false,
+        evaluator: false,
+        alerts: false,
+        scheduler: false,
+      },
     },
     polledCount: updatedTrips.length,
     suppressedCount,
-    executionTrace: {
+    executionTrace: sanitizeTrace({
       eventId,
       operation: "EVENTBRIDGE_POLL",
       mode: "SIMULATION FALLBACK",
@@ -1288,7 +1366,7 @@ export async function pollAllViaEventBridge(): Promise<{
             ? `Suppressed ${suppressedCount} duplicate alert(s) — cooldown active`
             : "No new MISS_LIKELY transitions",
       },
-    },
+    }),
   };
 }
 
@@ -1310,7 +1388,8 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
 }> {
   const aws = resolveAwsConfig();
   const mem = getMemoryStore();
-  const nowIso = new Date().toISOString();
+  const now = new Date();
+  const nowIso = now.toISOString();
   const eventId = createCorrelationId("evt-wh");
   const source: IngestionSource = input.source ?? "NTES";
   const normalizedTrain = input.trainNo.trim();
@@ -1391,6 +1470,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
         : target.alertCount,
       evaluation,
       auditTrail: [...newEvents, ...target.auditTrail].slice(0, 12),
+      lastEvaluatedAt: nowIso,
       updatedAt: nowIso,
     };
 
@@ -1424,7 +1504,8 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
       const items = reanchorDemoTrips(
         filterTripRecords(
           (scan.Items ?? []) as Array<Record<string, unknown>>
-        )
+        ),
+        now
       );
       const target = findMatch(items);
       if (!target) {
@@ -1574,11 +1655,11 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
       };
 
       return {
-        trip: updatedTrip,
-        alertEntry,
+        trip: sanitizeTripForPublic(updatedTrip),
+        alertEntry: alertEntry ? sanitizeAlertForPublic(alertEntry) : null,
         mode: "AWS LIVE",
         source,
-        executionTrace,
+        executionTrace: sanitizeTrace(executionTrace),
       };
     } catch (error) {
       if (
@@ -1594,7 +1675,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
     }
   }
 
-  const target = findMatch(reanchorDemoTrips(mem.trips));
+  const target = findMatch(reanchorDemoTrips(mem.trips, now));
   if (!target) {
     throw new Error(
       `No monitored corridor matched train ${normalizedTrain} at ${normalizedStation}.`
@@ -1616,11 +1697,11 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
   mem.lastPolledAt = nowIso;
 
   return {
-    trip: updatedTrip,
-    alertEntry,
+    trip: sanitizeTripForPublic(updatedTrip),
+    alertEntry: alertEntry ? sanitizeAlertForPublic(alertEntry) : null,
     mode: "SIMULATION FALLBACK",
     source,
-    executionTrace: {
+    executionTrace: sanitizeTrace({
       eventId,
       operation: "WEBHOOK",
       mode: "SIMULATION FALLBACK",
@@ -1649,6 +1730,6 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
         messageId: snsMessageId,
         deduplicationReason: alertEntry?.reason,
       },
-    },
+    }),
   };
 }

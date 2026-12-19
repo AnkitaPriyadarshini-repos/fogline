@@ -166,6 +166,10 @@ export function AlertDispatchDrawer({
                               <ShieldCheck className="h-3 w-3" />
                               {alert.dedupeMethod ?? "DEDUPLICATED — cooldown active"}
                             </span>
+                          ) : alert.transport === "DEMO_SEED" || alert.isSeeded ? (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                              DEMO_SEED · Baseline Fixture
+                            </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2 py-0.5 text-[10px] font-bold text-[#DC2626]">
                               <CheckCircle2 className="h-3 w-3" />
@@ -189,7 +193,9 @@ export function AlertDispatchDrawer({
                           <span className="font-semibold tabular-nums text-[#0F172A]">
                             {alert.suppressed
                               ? "Suppressed (cooldown active)"
-                              : alert.snsMessageId ?? "Pending SNS receipt"}
+                              : alert.transport === "DEMO_SEED" || alert.isSeeded
+                                ? "N/A (DEMO_SEED baseline fixture)"
+                                : alert.snsMessageId ?? "Pending SNS receipt"}
                           </span>
                         </div>
                         <div className="text-slate-600">

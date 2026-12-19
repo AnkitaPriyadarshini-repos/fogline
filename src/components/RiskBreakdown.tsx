@@ -78,7 +78,7 @@ export function RiskBreakdown({ trip, onClose }: RiskBreakdownProps) {
                       STATUS_STYLES[trip.evaluation.status].badgeBorder
                     }`}
                   >
-                    {trip.evaluation.status}
+                    {STATUS_STYLES[trip.evaluation.status].label}
                   </span>
                 </div>
 

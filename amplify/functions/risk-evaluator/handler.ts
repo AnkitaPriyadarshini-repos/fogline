@@ -84,7 +84,7 @@ async function processTrip(
       transport: "AWS SNS",
       nowIso,
     });
-    await snsClient.send(
+    const snsRes = await snsClient.send(
       new PublishCommand({
         TopicArn: topicArn,
         Subject: payload.subject.slice(0, 100),
@@ -97,7 +97,7 @@ async function processTrip(
       timestamp: nowIso,
       source: "SNS",
       action: "Published fogline-alerts",
-      detail: decision.reason,
+      detail: `${decision.reason}${snsRes.MessageId ? ` | MessageId: ${snsRes.MessageId}` : ""}`,
       status: "ALERT",
     });
   } else if (evaluation.status === "MISS_LIKELY") {
@@ -119,6 +119,7 @@ async function processTrip(
     alertCount: alerted ? trip.alertCount + 1 : trip.alertCount,
     evaluation,
     auditTrail: [...newEvents, ...trip.auditTrail].slice(0, 12),
+    lastEvaluatedAt: nowIso,
     updatedAt: nowIso,
   };
 
@@ -161,8 +162,19 @@ export const handler = async (event: LambdaInput) => {
   }
 
   // Default: EventBridge 5-minute scheduled evaluation across all monitored trips
-  const scan = await ddbClient.send(new ScanCommand({ TableName: tableName }));
-  const trips = (scan.Items ?? []) as TripRecord[];
+  const scan = await ddbClient.send(
+    new ScanCommand({
+      TableName: tableName,
+      FilterExpression: "attribute_not_exists(itemType)",
+    })
+  );
+  const trips = ((scan.Items ?? []) as Array<Record<string, unknown>>).filter(
+    (item) =>
+      Boolean(item) &&
+      typeof item.id === "string" &&
+      !item.id.startsWith("dedupe#") &&
+      item.itemType !== "ALERT_LOCK"
+  ) as unknown as TripRecord[];
   const results = [];
 
   for (const trip of trips) {

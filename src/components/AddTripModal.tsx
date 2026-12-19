@@ -33,7 +33,7 @@ const DEFAULT_FORM = {
   personalBufferMin: 15,
   initialDelayMin: 15,
   fogCorridorLevel: "SEVERE" as "LOW" | "MODERATE" | "SEVERE",
-  alertEmail: "ops-dispatch@fogline.in",
+  alertEmail: "sandbox-recipient@example.invalid",
 };
 
 function toIstIso(localDateTime: string): string {

@@ -105,10 +105,10 @@ export function WebhookModal({
               <div>
                 <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-slate-300">
                   <Radio className="h-3.5 w-3.5 text-[#F59E0B]" />
-                  <span>POST /API/INGEST/WEBHOOK · LIVE TELEMETRY</span>
+                  <span>POST /API/WEBHOOK · SIGNED TELEMETRY</span>
                 </div>
                 <h2 className="mt-0.5 text-base font-bold text-white">
-                  Live NTES / RailYatri Webhook Simulator
+                  Signed Generic Webhook Endpoint
                 </h2>
               </div>
               <button
@@ -255,10 +255,10 @@ export function WebhookModal({
                 </pre>
                 <div className="mt-2 border-t border-white/10 pt-2 text-[10px] text-slate-400">
                   Endpoint: <code className="text-slate-200">POST /api/webhook</code>{" "}
-                  (alias <code className="text-slate-200">/api/ingest/webhook</code>) ·
-                  Enforces <code className="text-slate-200">crypto.timingSafeEqual</code>{" "}
-                  when <code className="text-slate-200">WEBHOOK_SECRET</code> is set in
-                  Amplify; otherwise logs <code className="text-amber-300">sandbox-open</code>.
+                  (alias <code className="text-slate-200">/api/ingest/webhook</code>) ·{" "}
+                  <strong className="text-rose-300">Fail-closed (401 Unauthorized)</strong>{" "}
+                  unless <code className="text-slate-200">WEBHOOK_SECRET</code> is set and
+                  verified via <code className="text-slate-200">crypto.timingSafeEqual</code>.
                 </div>
                 <div className="mt-2 space-y-1 border-t border-white/10 pt-2 text-[10px] text-slate-300">
                   <div className="font-semibold text-white">

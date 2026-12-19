@@ -17,6 +17,7 @@ interface FallbackPanelProps {
   fallback: SelectedFallback | null;
   transferCode: string;
   stationTransferMin: number;
+  personalBufferMin?: number;
   corridorLabel: string;
   leg1TrainNumber: string;
   leg1TrainName: string;
@@ -27,6 +28,7 @@ export function FallbackPanel({
   fallback,
   transferCode,
   stationTransferMin,
+  personalBufferMin = 15,
   corridorLabel,
   leg1TrainNumber,
   leg1TrainName,
@@ -72,7 +74,7 @@ export function FallbackPanel({
     URL.revokeObjectURL(url);
   }
 
-  const whatsappMessage = `Fogline Alert: ${leg1TrainNumber} ${leg1TrainName} +${currentDelayMin}m at ${transferCode} — switch to ${fallback.trainNumber} ${fallback.trainName} (Dep ${formatIstTime(fallback.scheduledDep)} IST, +${fallback.connectionMarginMin}m safe margin)`;
+  const whatsappMessage = `Fogline Alert: ${leg1TrainNumber} ${leg1TrainName} +${currentDelayMin}m at ${transferCode} — switch to ${fallback.trainNumber} ${fallback.trainName} (Dep ${formatIstTime(fallback.scheduledDep)} IST, +${fallback.connectionMarginMin}m net margin)`;
   const whatsappUrl = buildWhatsAppShareUrl(whatsappMessage);
 
   return (
@@ -87,9 +89,9 @@ export function FallbackPanel({
             EARLIEST VIABLE REBOOKING FROM {transferCode}
           </span>
         </div>
-        <span className="inline-flex items-center gap-1 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#059669]">
+        <span className="inline-flex items-center gap-1 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#059669]">
           <CheckCircle2 className="h-3 w-3" />
-          +{fallback.connectionMarginMin}m MARGIN AFTER {stationTransferMin}m TRANSFER
+          +{fallback.connectionMarginMin}m NET MARGIN ({stationTransferMin}m XFER + {personalBufferMin}m PERS)
         </span>
       </div>
 

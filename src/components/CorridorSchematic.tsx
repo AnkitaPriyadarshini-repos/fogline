@@ -2,7 +2,7 @@
 
 import { ArrowRight, CloudFog, MapPin, Radio, Route } from "lucide-react";
 import { useState } from "react";
-import { formatSignedMinutes } from "@/lib/format";
+import { formatSignedMinutes, STATUS_STYLES } from "@/lib/format";
 import type { RiskStatus, TripRecord } from "@/lib/types";
 import { IndiaFogMap } from "./IndiaFogMap";
 
@@ -162,7 +162,7 @@ export function CorridorSchematic({
                   <span
                     className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold ${st.badge}`}
                   >
-                    {trip.evaluation.status}
+                    {STATUS_STYLES[trip.evaluation.status].label}
                   </span>
                 </div>
 

@@ -43,7 +43,8 @@ export interface AlertDispatchRecord {
   reason: string;
   subject: string;
   bodyPreview: string;
-  transport: "AWS SNS" | "SIMULATION SNS";
+  transport: "AWS SNS" | "SIMULATION SNS" | "DEMO_SEED";
+  isSeeded?: boolean;
   suppressed: boolean;
   snsMessageId?: string;
   dedupeMethod?: string;
@@ -147,6 +148,7 @@ export interface TripRecord {
   candidateFallbacks: FallbackTrain[];
   evaluation: RiskEvaluation;
   auditTrail: AuditEvent[];
+  lastEvaluatedAt?: string;
   updatedAt: string;
 }
 
@@ -174,22 +176,19 @@ export interface CreateTripInput {
   alertEmail: string;
 }
 
-export interface StoreDiagnostics {
-  hasTableName: boolean;
-  hasTopicArn: boolean;
-  hasLambdaName: boolean;
-  hasCredentials: boolean;
-  tableName: string | null;
-  topicArn: string | null;
-  lambdaName: string | null;
-  lastAwsError?: string;
+export interface ServiceHealthFlags {
+  storage: boolean;
+  evaluator: boolean;
+  alerts: boolean;
+  scheduler: boolean;
 }
 
 export interface StoreSnapshot {
   mode: BackendMode;
   region: string;
+  count?: number;
   trips: TripRecord[];
   alertLog: AlertDispatchRecord[];
   lastPolledAt: string;
-  diagnostics?: StoreDiagnostics;
+  serviceHealth?: ServiceHealthFlags;
 }

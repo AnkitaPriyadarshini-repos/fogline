@@ -7,7 +7,18 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const snapshot = await getStoreSnapshot();
-    return NextResponse.json(snapshot, { status: 200 });
+    return NextResponse.json(
+      {
+        mode: snapshot.mode,
+        region: snapshot.region,
+        count: snapshot.trips.length,
+        lastPolledAt: snapshot.lastPolledAt,
+        trips: snapshot.trips,
+        alertLog: snapshot.alertLog,
+        serviceHealth: snapshot.serviceHealth,
+      },
+      { status: 200 }
+    );
   } catch (error) {
     return NextResponse.json(
       {
@@ -72,7 +83,7 @@ export async function POST(request: Request) {
       personalBufferMin: Number(body.personalBufferMin ?? 15),
       initialDelayMin: Number(body.initialDelayMin ?? 10),
       fogCorridorLevel: body.fogCorridorLevel || "MODERATE",
-      alertEmail: body.alertEmail || "ops-dispatch@fogline.in",
+      alertEmail: body.alertEmail || "(configured sandbox SNS recipient)",
     });
 
     const snapshot = await getStoreSnapshot();

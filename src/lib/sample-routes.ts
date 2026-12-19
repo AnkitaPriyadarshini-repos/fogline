@@ -8,18 +8,18 @@ import type { AlertDispatchRecord, TripRecord } from "./types";
 
 const IST_OFFSET_MS = 330 * 60_000;
 const MIN_MS = 60_000;
-const FIVE_MIN_MS = 5 * MIN_MS;
+const ANCHOR_WINDOW_MS = 30 * MIN_MS;
 
 /**
  * Format an ISO-8601 +05:30 timestamp relative to `referenceNow + offsetMinutes`
- * (rounded to 5-minute intervals) so seeded journeys never look already departed.
+ * (snapped to server-side 30-min intervals) so UI, API, and SNS emails match identically.
  */
 export function buildRelativeOffsetIstIso(
   offsetMinutes: number,
   referenceNow: Date = new Date()
 ): string {
   const anchorMs =
-    Math.floor(referenceNow.getTime() / FIVE_MIN_MS) * FIVE_MIN_MS;
+    Math.floor(referenceNow.getTime() / ANCHOR_WINDOW_MS) * ANCHOR_WINDOW_MS;
   const shifted = new Date(anchorMs + offsetMinutes * MIN_MS + IST_OFFSET_MS);
   const pad = (n: number) => String(n).padStart(2, "0");
   const year = shifted.getUTCFullYear();
@@ -119,7 +119,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
     {
       id: "trip-bbs-hwh-ndls",
       corridorLabel: "BBS → HWH → NDLS",
-      corridorTag: "EAST COAST → EASTERN RLY · HOWRAH GATEWAY",
+      corridorTag: "[Scenario] EAST COAST → EASTERN RLY · HOWRAH GATEWAY",
       fogCorridorLevel: "MODERATE",
       fogSeverityMultiplier: FOG_MULTIPLIER_BY_LEVEL.MODERATE,
       leg1: {
@@ -148,7 +148,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
       personalBufferMin: 20,
       baselineDelayMin: 5,
       currentDelayMin: 5,
-      alertEmail: "ops-dispatch@fogline.in",
+      alertEmail: "(configured sandbox SNS recipient)",
       lastAlertAt: null,
       lastAlertDelayMin: null,
       alertCount: 0,
@@ -161,7 +161,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
           scheduledDep: schedules["trip-bbs-hwh-ndls"].fallbacks[0].dep,
           scheduledArr: schedules["trip-bbs-hwh-ndls"].fallbacks[0].arr,
           platform: "PF-08",
-          seatClassSummary: "2A / 3A Available",
+          seatClassSummary: "2A / 3A Available (illustrative)",
         },
         {
           trainNumber: "12303",
@@ -171,7 +171,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
           scheduledDep: schedules["trip-bbs-hwh-ndls"].fallbacks[1].dep,
           scheduledArr: schedules["trip-bbs-hwh-ndls"].fallbacks[1].arr,
           platform: "PF-11",
-          seatClassSummary: "3A / SL RAC",
+          seatClassSummary: "3A / SL RAC (illustrative)",
         },
         {
           trainNumber: "12311",
@@ -181,14 +181,14 @@ export function createSeedState(referenceNow: Date = new Date()): {
           scheduledDep: schedules["trip-bbs-hwh-ndls"].fallbacks[2].dep,
           scheduledArr: schedules["trip-bbs-hwh-ndls"].fallbacks[2].arr,
           platform: "PF-14",
-          seatClassSummary: "2A / 3A / SL",
+          seatClassSummary: "2A / 3A / SL (illustrative)",
         },
       ],
     },
     {
       id: "trip-hwh-cnb-ndls",
       corridorLabel: "HWH → CNB → NDLS",
-      corridorTag: "NORTH CENTRAL RLY · KANPUR INDO-GANGETIC FOG",
+      corridorTag: "[Scenario] NORTH CENTRAL RLY · KANPUR INDO-GANGETIC FOG",
       fogCorridorLevel: "SEVERE",
       fogSeverityMultiplier: FOG_MULTIPLIER_BY_LEVEL.SEVERE,
       leg1: {
@@ -217,7 +217,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
       personalBufferMin: 15,
       baselineDelayMin: 45,
       currentDelayMin: 45,
-      alertEmail: "ops-dispatch@fogline.in",
+      alertEmail: "(configured sandbox SNS recipient)",
       lastAlertAt: null,
       lastAlertDelayMin: null,
       alertCount: 0,
@@ -230,7 +230,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
           scheduledDep: schedules["trip-hwh-cnb-ndls"].fallbacks[0].dep,
           scheduledArr: schedules["trip-hwh-cnb-ndls"].fallbacks[0].arr,
           platform: "PF-04",
-          seatClassSummary: "CC / 2S Available",
+          seatClassSummary: "CC / 2S Available (illustrative)",
         },
         {
           trainNumber: "12553",
@@ -240,7 +240,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
           scheduledDep: schedules["trip-hwh-cnb-ndls"].fallbacks[1].dep,
           scheduledArr: schedules["trip-hwh-cnb-ndls"].fallbacks[1].arr,
           platform: "PF-05",
-          seatClassSummary: "3A / SL Available",
+          seatClassSummary: "3A / SL Available (illustrative)",
         },
         {
           trainNumber: "12561",
@@ -250,14 +250,14 @@ export function createSeedState(referenceNow: Date = new Date()): {
           scheduledDep: schedules["trip-hwh-cnb-ndls"].fallbacks[2].dep,
           scheduledArr: schedules["trip-hwh-cnb-ndls"].fallbacks[2].arr,
           platform: "PF-03",
-          seatClassSummary: "2A / 3A Available",
+          seatClassSummary: "2A / 3A Available (illustrative)",
         },
       ],
     },
     {
       id: "trip-lko-mb-dec",
       corridorLabel: "LKO → MB → DEC",
-      corridorTag: "NORTHERN RLY · MORADABAD TERAI FOG (< 50M)",
+      corridorTag: "[Scenario] NORTHERN RLY · MORADABAD TERAI FOG (< 50M)",
       fogCorridorLevel: "SEVERE",
       fogSeverityMultiplier: FOG_MULTIPLIER_BY_LEVEL.SEVERE,
       leg1: {
@@ -286,7 +286,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
       personalBufferMin: 15,
       baselineDelayMin: 65,
       currentDelayMin: 65,
-      alertEmail: "ops-dispatch@fogline.in",
+      alertEmail: "(configured sandbox SNS recipient)",
       lastAlertAt: seedTimestamp,
       lastAlertDelayMin: 65,
       alertCount: 1,
@@ -299,7 +299,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
           scheduledDep: schedules["trip-lko-mb-dec"].fallbacks[0].dep,
           scheduledArr: schedules["trip-lko-mb-dec"].fallbacks[0].arr,
           platform: "PF-01",
-          seatClassSummary: "2A / 3A / SL Available",
+          seatClassSummary: "2A / 3A / SL Available (illustrative)",
         },
         {
           trainNumber: "12391",
@@ -309,7 +309,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
           scheduledDep: schedules["trip-lko-mb-dec"].fallbacks[1].dep,
           scheduledArr: schedules["trip-lko-mb-dec"].fallbacks[1].arr,
           platform: "PF-04",
-          seatClassSummary: "3A / SL Available",
+          seatClassSummary: "3A / SL Available (illustrative)",
         },
         {
           trainNumber: "14207",
@@ -319,7 +319,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
           scheduledDep: schedules["trip-lko-mb-dec"].fallbacks[2].dep,
           scheduledArr: schedules["trip-lko-mb-dec"].fallbacks[2].arr,
           platform: "PF-02",
-          seatClassSummary: "2A / 3A Available",
+          seatClassSummary: "2A / 3A Available (illustrative)",
         },
       ],
     },
@@ -351,6 +351,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
       ...raw,
       evaluation,
       auditTrail,
+      lastEvaluatedAt: seedTimestamp,
       updatedAt: seedTimestamp,
     };
 
@@ -368,17 +369,18 @@ export function createSeedState(referenceNow: Date = new Date()): {
         evaluation,
         decision,
         previousStatus: "WATCH",
-        transport: "SIMULATION SNS",
+        transport: "DEMO_SEED",
         nowIso: seedTimestamp,
       });
-      alertRecord.snsMessageId = "seed-baseline-initial";
+      alertRecord.isSeeded = true;
+      alertRecord.dedupeMethod = "DEMO_SEED · baseline fixture";
       alertLog.push(alertRecord);
       record.auditTrail.unshift({
         id: `evt-seed-sns-${raw.id}`,
         timestamp: seedTimestamp,
         source: "SNS",
-        action: "Published fogline-alerts",
-        detail: `Dedup key ${decision.deduplicationKey} -> Fallback ${evaluation.selectedFallback?.trainNumber ?? "NONE"}`,
+        action: "DEMO_SEED Alert Fixture",
+        detail: `Baseline fixture ${decision.deduplicationKey} -> Fallback ${evaluation.selectedFallback?.trainNumber ?? "NONE"}`,
         status: "ALERT",
       });
     }

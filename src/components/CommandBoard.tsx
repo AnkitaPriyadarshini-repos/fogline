@@ -37,10 +37,10 @@ import { WebhookModal, type WebhookPayload } from "./WebhookModal";
 type FilterOption = "ALL" | RiskStatus;
 
 const FILTER_LABELS: Array<{ key: FilterOption; label: string; dotClass: string }> = [
-  { key: "ALL", label: "ALL", dotClass: "bg-slate-400" },
-  { key: "SAFE", label: "SAFE", dotClass: "bg-[#059669]" },
-  { key: "WATCH", label: "WATCH", dotClass: "bg-[#D97706]" },
-  { key: "MISS_LIKELY", label: "MISS_LIKELY", dotClass: "bg-[#DC2626]" },
+  { key: "ALL", label: "All", dotClass: "bg-slate-400" },
+  { key: "SAFE", label: "Safe", dotClass: "bg-[#059669]" },
+  { key: "WATCH", label: "Watch", dotClass: "bg-[#D97706]" },
+  { key: "MISS_LIKELY", label: "Miss likely", dotClass: "bg-[#DC2626]" },
 ];
 
 interface CommandBoardProps {
@@ -390,16 +390,23 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
     ]);
 
     try {
-      // Step 1: T+0m IMD Webhook -> WATCH
-      const r1 = await fetch("/api/ingest/webhook", {
+      // Ensure baseline +5m before replaying cascade
+      await fetch("/api/simulate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          trainNo: "12278",
-          stationCode: "HWH",
-          delayMin: 25,
-          visibilityMeters: 120,
-          source: "IMD_WEBHOOK",
+          tripId: "trip-bbs-hwh-ndls",
+          reset: true,
+        }),
+      });
+
+      // Step 1: T+0m Scenario +20m delta (+25m total) -> WATCH
+      const r1 = await fetch("/api/simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tripId: "trip-bbs-hwh-ndls",
+          deltaMin: 20,
         }),
       });
       const d1 = (await r1.json()) as {
@@ -417,24 +424,21 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         {
           step: "T+0m",
           state: "DONE",
-          label: `IMD → ${d1.trip.evaluation.status} (+25m)`,
+          label: `Sim → ${d1.trip.evaluation.status} (+${d1.trip.currentDelayMin}m)`,
         },
-        { step: "T+15m", state: "RUNNING", label: "NTES 65m (+55m)" },
+        { step: "T+15m", state: "RUNNING", label: "Surge +30m (+55m total)" },
         { step: "T+30m", state: "PENDING", label: "EventBridge Dedup" },
       ]);
 
       await new Promise((r) => setTimeout(r, 650));
 
-      // Step 2: T+15m NTES Webhook -> MISS_LIKELY + Fallback 12273 + SNS alert
-      const r2 = await fetch("/api/ingest/webhook", {
+      // Step 2: T+15m Scenario +30m delta (+55m total) -> MISS_LIKELY + Fallback 12273 + SNS alert
+      const r2 = await fetch("/api/simulate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          trainNo: "12278",
-          stationCode: "HWH",
-          delayMin: 55,
-          visibilityMeters: 65,
-          source: "NTES",
+          tripId: "trip-bbs-hwh-ndls",
+          deltaMin: 30,
         }),
       });
       const d2 = (await r2.json()) as {
@@ -929,8 +933,8 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
               commercial plan or IMD/METAR feed).
             </span>
             <span className="font-medium text-slate-700">
-              Scenario timetable shifted to the current time; train numbers and
-              routes are real, clock times are illustrative.
+              Illustrative corridor scenarios inspired by North/East India rail
+              routes; train pairings and clock times are synthetic for replay.
             </span>
           </div>
         </footer>
@@ -1045,7 +1049,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         open={archModalOpen}
         mode={snapshot.mode}
         region={snapshot.region}
-        diagnostics={snapshot.diagnostics}
+        serviceHealth={snapshot.serviceHealth}
         isPolling={isPolling}
         onPollAll={handlePollAll}
         onClose={() => setArchModalOpen(false)}

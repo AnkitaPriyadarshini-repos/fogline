@@ -63,6 +63,24 @@ export function formatLiveVisibilityCondition(visibilityMeters: number): string 
   return `${dist} · Clear`;
 }
 
+export function formatEscalationLabel(
+  window:
+    | "ALREADY_MISS_LIKELY"
+    | "< 30m"
+    | "30m – 60m"
+    | "60m – 90m"
+    | "> 90m (Stable)"
+): string {
+  switch (window) {
+    case "ALREADY_MISS_LIKELY":
+      return "Escalation: Already at risk";
+    case "> 90m (Stable)":
+      return "Escalation: Stable (>90m)";
+    default:
+      return `Escalation: ${window}`;
+  }
+}
+
 export const STATUS_STYLES: Record<
   RiskStatus,
   {
@@ -78,7 +96,7 @@ export const STATUS_STYLES: Record<
   }
 > = {
   SAFE: {
-    label: "SAFE",
+    label: "Safe",
     hex: "#059669",
     tintHex: "#ECFDF5",
     badgeBg: "bg-[#ECFDF5]",
@@ -89,7 +107,7 @@ export const STATUS_STYLES: Record<
     barClass: "bg-[#059669]",
   },
   WATCH: {
-    label: "WATCH",
+    label: "Watch",
     hex: "#D97706",
     tintHex: "#FFFBEB",
     badgeBg: "bg-[#FFFBEB]",
@@ -100,7 +118,7 @@ export const STATUS_STYLES: Record<
     barClass: "bg-[#D97706]",
   },
   MISS_LIKELY: {
-    label: "MISS_LIKELY",
+    label: "Miss likely",
     hex: "#DC2626",
     tintHex: "#FEF2F2",
     badgeBg: "bg-[#FEF2F2]",

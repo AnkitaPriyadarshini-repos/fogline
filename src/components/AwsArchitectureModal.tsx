@@ -14,13 +14,13 @@ import {
   X,
 } from "lucide-react";
 import { useEffect } from "react";
-import type { BackendMode, StoreDiagnostics } from "@/lib/types";
+import type { BackendMode, ServiceHealthFlags } from "@/lib/types";
 
 interface AwsArchitectureModalProps {
   open: boolean;
   mode: BackendMode;
   region: string;
-  diagnostics?: StoreDiagnostics;
+  serviceHealth?: ServiceHealthFlags;
   isPolling: boolean;
   onPollAll: () => void;
   onClose: () => void;
@@ -87,7 +87,7 @@ export function AwsArchitectureModal({
   open,
   mode,
   region,
-  diagnostics,
+  serviceHealth,
   isPolling,
   onPollAll,
   onClose,
@@ -102,9 +102,9 @@ export function AwsArchitectureModal({
   }, [open, onClose]);
 
   const isAwsLive = mode === "AWS LIVE";
-  const hasDdb = Boolean(diagnostics?.hasTableName && diagnostics?.hasCredentials && isAwsLive);
-  const hasLambda = Boolean(diagnostics?.hasLambdaName && diagnostics?.hasCredentials && isAwsLive);
-  const hasSns = Boolean(diagnostics?.hasTopicArn && diagnostics?.hasCredentials && isAwsLive);
+  const hasDdb = Boolean(serviceHealth?.storage && isAwsLive);
+  const hasLambda = Boolean(serviceHealth?.evaluator && isAwsLive);
+  const hasSns = Boolean(serviceHealth?.alerts && isAwsLive);
 
   return (
     <AnimatePresence>
@@ -188,7 +188,7 @@ export function AwsArchitectureModal({
                   <ArchitectureNode
                     service="Amazon DynamoDB"
                     title="FoglineTrips Table"
-                    resourceName={diagnostics?.tableName ?? "FoglineTrips"}
+                    resourceName="FoglineTrips (PAY_PER_REQUEST)"
                     healthy={hasDdb}
                     badgeText={hasDdb ? "VERIFIED" : "UNWIRED"}
                     icon={<Database className="h-4 w-4" />}
@@ -206,7 +206,7 @@ export function AwsArchitectureModal({
                   <ArchitectureNode
                     service="AWS Lambda"
                     title="risk-evaluator"
-                    resourceName={diagnostics?.lambdaName ?? "risk-evaluator"}
+                    resourceName="risk-evaluator"
                     healthy={hasLambda}
                     badgeText={hasLambda ? "VERIFIED" : "UNWIRED"}
                     icon={<Cpu className="h-4 w-4" />}
@@ -235,7 +235,7 @@ export function AwsArchitectureModal({
                   <ArchitectureNode
                     service="Amazon SNS"
                     title="fogline-alerts Topic"
-                    resourceName={diagnostics?.topicArn ?? "fogline-alerts"}
+                    resourceName="fogline-alerts"
                     healthy={hasSns}
                     badgeText={hasSns ? "ARMED" : "UNWIRED"}
                     icon={<BellRing className="h-4 w-4" />}
@@ -243,34 +243,34 @@ export function AwsArchitectureModal({
                 </div>
               </div>
 
-              {/* Live Diagnostics Telemetry Strip */}
+              {/* Safe Pipeline Health Indicators */}
               <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 font-mono text-xs">
                 <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                  Live Runtime Diagnostics (`GET /api/trips`)
+                  Sanitized Pipeline Health (`GET /api/health`)
                 </div>
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
-                    <div className="text-[10px] text-slate-600">hasTableName</div>
+                    <div className="text-[10px] text-slate-600">Persistence</div>
                     <div className="mt-0.5 font-bold text-[#0F172A]">
-                      {String(Boolean(diagnostics?.hasTableName))}
+                      {hasDdb ? "OK (DynamoDB)" : "Fallback"}
                     </div>
                   </div>
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
-                    <div className="text-[10px] text-slate-600">hasLambdaName</div>
+                    <div className="text-[10px] text-slate-600">Evaluator</div>
                     <div className="mt-0.5 font-bold text-[#0F172A]">
-                      {String(Boolean(diagnostics?.hasLambdaName))}
+                      {hasLambda ? "OK (Lambda)" : "Fallback"}
                     </div>
                   </div>
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
-                    <div className="text-[10px] text-slate-600">hasTopicArn</div>
+                    <div className="text-[10px] text-slate-600">Alerts</div>
                     <div className="mt-0.5 font-bold text-[#0F172A]">
-                      {String(Boolean(diagnostics?.hasTopicArn))}
+                      {hasSns ? "OK (SNS)" : "Simulated"}
                     </div>
                   </div>
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
-                    <div className="text-[10px] text-slate-600">hasCredentials</div>
+                    <div className="text-[10px] text-slate-600">Scheduler</div>
                     <div className="mt-0.5 font-bold text-[#0F172A]">
-                      {String(Boolean(diagnostics?.hasCredentials))}
+                      {serviceHealth?.scheduler ? "OK (5m Rule)" : "Manual"}
                     </div>
                   </div>
                 </div>
@@ -299,9 +299,9 @@ export function AwsArchitectureModal({
                     in <code className="font-mono text-[11px]">{region}</code>{" "}
                     (Sydney); production Indian rollout targets{" "}
                     <code className="font-mono text-[11px]">ap-south-1</code>{" "}
-                    (Mumbai) for data residency and &lt;25ms latency, using Email /
-                    Push / WhatsApp where commercial Indian SMS requires{" "}
-                    <strong>TRAI DLT</strong> registration.
+                    (Mumbai) for Indian data residency and regional proximity,
+                    using Email / Push / WhatsApp where commercial Indian SMS
+                    requires <strong>TRAI DLT</strong> registration.
                   </p>
                 </div>
 
@@ -322,8 +322,9 @@ export function AwsArchitectureModal({
                       &gt;220m (2m/30m)
                     </li>
                     <li>
-                      • Corridor Dec–Jan volatility: MB 1.30×, CNB/LKO/NDLS
-                      1.25×, HWH 1.12×
+                      • Corridor volatility (assumed heuristic constants, to be
+                      calibrated against historical delay data): MB 1.30×,
+                      CNB/LKO/NDLS 1.25×, HWH 1.12×
                     </li>
                     <li>
                       • Escalation factors: 1.0× (+30m), 2.1× (+60m), 3.25×
@@ -341,11 +342,13 @@ export function AwsArchitectureModal({
                 <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div className="rounded-lg border border-[#C7D2FE] bg-white p-2.5 text-slate-700">
                     <strong className="text-[#0F172A]">
-                      Mumbai Residency &amp; Cognito Auth:
+                      Mumbai Residency &amp; DynamoDB Scale:
                     </strong>{" "}
-                    Migrate stack to{" "}
+                    Migrate to{" "}
                     <code className="font-mono text-[11px]">ap-south-1</code>{" "}
-                    with Amazon Cognito per-user trip isolation.
+                    with Cognito auth, DynamoDB TTL on{" "}
+                    <code className="font-mono text-[11px]">expiresAt</code>, and
+                    GSI/Query partitioning instead of table scans.
                   </div>
                   <div className="rounded-lg border border-[#C7D2FE] bg-white p-2.5 text-slate-700">
                     <strong className="text-[#0F172A]">

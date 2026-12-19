@@ -37,7 +37,7 @@ export function buildFallbackIcs(params: {
   const dtStart = formatIcsUtc(fallback.scheduledDep);
   const dtEnd = formatIcsUtc(fallback.scheduledArr);
   const dtStamp = formatIcsUtc(new Date().toISOString());
-  const uid = `fogline-${fallback.trainNumber}-${dtStart}@fogline.in`;
+  const uid = `fogline-${fallback.trainNumber}-${dtStart}@example.invalid`;
 
   const summary = `Fogline Fallback: ${fallback.trainNumber} ${fallback.trainName} (${fallback.fromCode} -> ${fallback.toCode})`;
   const location = `${fallback.fromCode} (${fallback.platform})`;

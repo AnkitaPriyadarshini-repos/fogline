@@ -53,7 +53,7 @@ const MONTHS: Record<string, number> = {
 };
 
 export const SAMPLE_IRCTC_PNR_SMS =
-  "IRCTC PNR:2419857310 | Leg1: 12393 Sampoorna Kranti PNBE-CNB Dep 19-Dec 19:25 Arr 20-Dec 02:20 | Leg2: 12003 Swarna Shatabdi CNB-NDLS Dep 20-Dec 03:35 Arr 20-Dec 09:40 | Alert: passenger@fogline.in";
+  "IRCTC PNR:2419857310 | Leg1: 12393 Sampoorna Kranti PNBE-CNB Dep 19-Dec 19:25 Arr 20-Dec 02:20 | Leg2: 12003 Swarna Shatabdi CNB-NDLS Dep 20-Dec 03:35 Arr 20-Dec 09:40 | Alert: sandbox-passenger@example.invalid";
 
 interface ExtractedLeg {
   trainNumber: string;
@@ -221,7 +221,7 @@ export function parsePnrSmsText(rawText: string): ParsedPnrResult {
   const pnr = pnrMatch ? pnrMatch[1] : null;
 
   const emailMatch = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
-  const alertEmail = emailMatch ? emailMatch[0] : "ops-dispatch@fogline.in";
+  const alertEmail = emailMatch ? emailMatch[0] : "(configured sandbox SNS recipient)";
 
   const baseDate = { year: 2026, month: 11, day: 19 }; // 19 Dec 2026
 

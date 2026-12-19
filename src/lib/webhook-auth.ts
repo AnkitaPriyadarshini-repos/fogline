@@ -2,8 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 export type WebhookAuthState =
   | "hmac-sha256-verified"
-  | "hmac-sha256-failed"
-  | "sandbox-open (HMAC ready via WEBHOOK_SECRET)";
+  | "hmac-sha256-failed";
 
 export interface WebhookVerificationResult {
   ok: boolean;
@@ -17,9 +16,9 @@ export function computeHmacSha256Hex(rawBody: string, secret: string): string {
 }
 
 /**
- * Verifies X-Fogline-Signature using HMAC-SHA256 + timingSafeEqual when
- * WEBHOOK_SECRET is configured. When unset in the demo sandbox, explicitly
- * tags requests as sandbox-open rather than faking cryptographic auth.
+ * Fail-closed HMAC-SHA256 verification for X-Fogline-Signature using
+ * crypto.timingSafeEqual. Rejects with 401 Unauthorized when WEBHOOK_SECRET
+ * is unset or when the signature header is missing/invalid.
  */
 export function verifyWebhookSignature(params: {
   rawBody: string;
@@ -29,9 +28,11 @@ export function verifyWebhookSignature(params: {
   const secret = params.secret?.trim();
   if (!secret) {
     return {
-      ok: true,
-      status: 200,
-      webhookAuth: "sandbox-open (HMAC ready via WEBHOOK_SECRET)",
+      ok: false,
+      status: 401,
+      webhookAuth: "hmac-sha256-failed",
+      reason:
+        "WEBHOOK_SECRET is not configured; webhook endpoint fails closed (401 Unauthorized).",
     };
   }
 
@@ -41,7 +42,7 @@ export function verifyWebhookSignature(params: {
       ok: false,
       status: 401,
       webhookAuth: "hmac-sha256-failed",
-      reason: "Missing X-Fogline-Signature header while WEBHOOK_SECRET is enabled.",
+      reason: "Missing X-Fogline-Signature header.",
     };
   }
 

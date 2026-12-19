@@ -10,7 +10,7 @@ describe("pnr-parser: IRCTC SMS heuristic extraction", () => {
     expect(result.parsed.transferCode).toBe("CNB");
     expect(result.parsed.toCode).toBe("NDLS");
     expect(result.parsed.stationTransferMin).toBe(20);
-    expect(result.parsed.alertEmail).toBe("passenger@fogline.in");
+    expect(result.parsed.alertEmail).toBe("sandbox-passenger@example.invalid");
   });
 
   it("throws descriptive error when no 5-digit train number is present", () => {

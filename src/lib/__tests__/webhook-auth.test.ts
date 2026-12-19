@@ -4,24 +4,30 @@ import {
   verifyWebhookSignature,
 } from "../webhook-auth";
 
-describe("webhook-auth: HMAC-SHA256 verification", () => {
+describe("webhook-auth: fail-closed HMAC-SHA256 verification", () => {
   const sampleBody = JSON.stringify({
     trainNo: "12278",
     stationCode: "HWH",
     delayMin: 55,
   });
 
-  it("allows requests cleanly with explicit sandbox-open label when WEBHOOK_SECRET is unset", () => {
+  it("fails closed with 401 Unauthorized when WEBHOOK_SECRET is unset", () => {
     const res = verifyWebhookSignature({
       rawBody: sampleBody,
-      signatureHeader: null,
+      signatureHeader: "sha256=" + "a".repeat(64),
       secret: undefined,
     });
-    expect(res.ok).toBe(true);
-    expect(res.status).toBe(200);
-    expect(res.webhookAuth).toBe(
-      "sandbox-open (HMAC ready via WEBHOOK_SECRET)"
-    );
+    expect(res.ok).toBe(false);
+    expect(res.status).toBe(401);
+    expect(res.webhookAuth).toBe("hmac-sha256-failed");
+
+    const blankSecret = verifyWebhookSignature({
+      rawBody: sampleBody,
+      signatureHeader: null,
+      secret: "   ",
+    });
+    expect(blankSecret.ok).toBe(false);
+    expect(blankSecret.status).toBe(401);
   });
 
   it("accepts a valid X-Fogline-Signature hex digest (raw or sha256= prefixed)", () => {

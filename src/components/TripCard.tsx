@@ -7,6 +7,7 @@ import {
   Calculator,
   Check,
   CheckCircle2,
+  Clock,
   CloudFog,
   Eye,
   RotateCcw,
@@ -17,13 +18,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { forecastCorridorFog } from "@/lib/fog-forecast";
-import {
-  formatIstDateTime,
-  formatIstTime,
-  formatLiveVisibilityCondition,
-  formatSignedMinutes,
-  STATUS_STYLES,
-} from "@/lib/format";
+import { formatEscalationLabel, formatIstDateTime, formatIstTime, formatLiveVisibilityCondition, formatSignedMinutes, STATUS_STYLES } from "@/lib/format";
 import type { TripRecord } from "@/lib/types";
 import { FallbackPanel } from "./FallbackPanel";
 
@@ -48,11 +43,29 @@ function StatusIcon({ status }: { status: TripRecord["evaluation"]["status"] }) 
   return <ShieldAlert className="h-3.5 w-3.5" />;
 }
 
+function formatEvaluatedAgo(iso: string | undefined): {
+  label: string;
+  isStale: boolean;
+} {
+  const ts = iso ? Date.parse(iso) : Number.NaN;
+  if (Number.isNaN(ts)) {
+    return { label: "Evaluated recently", isStale: false };
+  }
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60_000));
+  if (diffMin < 1) {
+    return { label: "Evaluated <1m ago", isStale: false };
+  }
+  return {
+    label: `Evaluated ${diffMin}m ago`,
+    isStale: diffMin > 15,
+  };
+}
+
 function buildHumanVerdict(trip: TripRecord): string {
   const { evaluation, leg1, stationTransferMin } = trip;
   if (evaluation.status === "MISS_LIKELY") {
     if (evaluation.selectedFallback) {
-      return `Likely missed connection · Switch to ${evaluation.selectedFallback.trainNumber} (+${evaluation.selectedFallback.connectionMarginMin}m safe margin)`;
+      return `Likely missed connection · Switch to ${evaluation.selectedFallback.trainNumber} (+${evaluation.selectedFallback.connectionMarginMin}m net margin)`;
     }
     return `Likely missed connection · No same-day fallback meets ≥ ${stationTransferMin + 15}m`;
   }
@@ -100,6 +113,7 @@ export function TripCard({
   const isScenarioActive =
     trip.currentDelayMin !== trip.baselineDelayMin ||
     trip.visibilityMeters !== undefined;
+  const freshness = formatEvaluatedAgo(trip.lastEvaluatedAt ?? trip.updatedAt);
   const liveVisText = trip.liveWeather
     ? formatLiveVisibilityCondition(trip.liveWeather.visibilityMeters)
     : formatLiveVisibilityCondition(forecast.visibilityMeters);
@@ -205,12 +219,25 @@ export function TripCard({
               >
                 <CloudFog className="h-3 w-3" />
                 {isScenarioActive
-                  ? `SCENARIO · Fog Replay (+${trip.currentDelayMin}m)`
-                  : `SCENARIO · ${
+                  ? `[Scenario] Fog Replay (+${trip.currentDelayMin}m)`
+                  : `[Scenario] ${
                       trip.fogCorridorLevel === "SEVERE"
                         ? "Winter Fog Replay"
                         : "Fog Baseline"
                     }`}
+              </span>
+
+              {/* Per-Corridor Freshness Badge */}
+              <span
+                title={`Last evaluated at ${trip.lastEvaluatedAt ?? trip.updatedAt}`}
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                  freshness.isStale
+                    ? "border-amber-300 bg-amber-50 text-amber-800"
+                    : "border-slate-200 bg-slate-50 text-slate-600"
+                }`}
+              >
+                <Clock className="h-2.5 w-2.5" />
+                {freshness.label}
               </span>
 
               {isOps && (
@@ -227,7 +254,7 @@ export function TripCard({
 
             {isOps && (
               <p className="mt-1 font-mono text-[11px] tabular-nums text-slate-600">
-                {trip.corridorTag} · {trip.alertEmail} · ALERTS SENT:{" "}
+                {trip.corridorTag} · ALERTS SENT:{" "}
                 <span className="font-semibold text-[#0F172A]">
                   {trip.alertCount}
                 </span>
@@ -264,7 +291,7 @@ export function TripCard({
               initial={{ scale: 0.94, opacity: 0.7 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ duration: 0.18 }}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-xs font-bold tracking-wide ${style.badgeBg} ${style.badgeText} ${style.badgeBorder}`}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-xs font-bold ${style.badgeBg} ${style.badgeText} ${style.badgeBorder}`}
             >
               <StatusIcon status={evaluation.status} />
               {style.label}
@@ -519,7 +546,7 @@ export function TripCard({
                       : `FALLBACK VISIBILITY (${forecast.visibilityMeters}m)`}
                 </span>
                 <span className="font-semibold text-slate-600">
-                  FOG FORECAST:
+                  Fog heuristic projection:
                 </span>
                 <span className="text-[#0F172A]">
                   +30m → <strong>+{forecast.projectedDelayAt30m}m</strong>
@@ -545,7 +572,7 @@ export function TripCard({
                       : "bg-emerald-50 text-[#059669]"
                 }`}
               >
-                ESCALATION: {forecast.riskEscalationWindow}
+                {formatEscalationLabel(forecast.riskEscalationWindow)}
               </span>
             </div>
           </div>
@@ -613,6 +640,7 @@ export function TripCard({
                 fallback={evaluation.selectedFallback}
                 transferCode={trip.leg1.toCode}
                 stationTransferMin={trip.stationTransferMin}
+                personalBufferMin={trip.personalBufferMin}
                 corridorLabel={trip.corridorLabel}
                 leg1TrainNumber={trip.leg1.trainNumber}
                 leg1TrainName={trip.leg1.trainName}

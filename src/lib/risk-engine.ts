@@ -100,7 +100,8 @@ export function computeRiskFromMinutes(
 export function selectEarliestFallbackTrain(
   candidates: FallbackTrain[],
   projectedLeg1ArrIso: string,
-  stationTransferMin: number
+  stationTransferMin: number,
+  personalBufferMin = 15
 ): SelectedFallback | null {
   const projectedArrMs = Date.parse(projectedLeg1ArrIso);
   if (Number.isNaN(projectedArrMs) || candidates.length === 0) {
@@ -123,7 +124,8 @@ export function selectEarliestFallbackTrain(
       return {
         ...train,
         arrivalAfterTransferMin,
-        connectionMarginMin: arrivalAfterTransferMin - stationTransferMin,
+        connectionMarginMin:
+          arrivalAfterTransferMin - stationTransferMin - personalBufferMin,
       };
     }
   }
@@ -166,7 +168,8 @@ export function evaluateTripRisk(
       ? selectEarliestFallbackTrain(
           trip.candidateFallbacks,
           projectedLeg1Arr,
-          trip.stationTransferMin
+          trip.stationTransferMin,
+          trip.personalBufferMin
         )
       : null;
 
@@ -267,7 +270,7 @@ export function buildSnsAlertPayload(params: {
   evaluation: RiskEvaluation;
   decision: AlertDecisionResult;
   previousStatus: RiskStatus;
-  transport: "AWS SNS" | "SIMULATION SNS";
+  transport: AlertDispatchRecord["transport"];
   nowIso: string;
 }): AlertDispatchRecord {
   const { trip, evaluation, decision, previousStatus, transport, nowIso } =
