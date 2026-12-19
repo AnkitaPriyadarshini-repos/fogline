@@ -224,6 +224,9 @@ describe("risk-engine: fallback train picker", () => {
     const simulated = evaluateTripRisk(trips[0], trips[0].currentDelayMin + 45);
     expect(simulated.status).toBe("MISS_LIKELY");
     expect(simulated.selectedFallback?.trainNumber).toBe("12273");
+    expect(alertLog[0].bodyPreview).toContain("separate tickets");
+    expect(alertLog[0].bodyPreview).toContain("rebooking or cancellation");
+    expect(alertLog[0].bodyPreview).toContain("check IRCTC rules");
   });
 
   it("anchors seeded demo dates to real fixed IST timetable cycles", () => {

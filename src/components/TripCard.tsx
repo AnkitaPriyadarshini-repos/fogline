@@ -187,6 +187,13 @@ export function TripCard({
                 {trip.corridorLabel}
               </h2>
 
+              <span
+                title="First ticket ends at the junction; Leg 2 is booked separately, so missed transfers require rebooking or cancellation."
+                className="inline-flex items-center rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-700"
+              >
+                Journey type: separate tickets
+              </span>
+
               {/* Distinct Badge 1: Real Live Open-Meteo Weather */}
               <span
                 title={

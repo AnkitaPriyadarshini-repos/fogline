@@ -78,6 +78,7 @@ export function formatLocalizedAlert(
       header: `🟢 [WhatsApp Alert · FOGLINE] ${alert.corridorLabel}`,
       body: [
         `*Status:* ${alert.newStatus} (+${alert.delayMinAtAlert}m fog delay, Net Margin ${netMargin})`,
+        `*Separate Booking:* Leg 2 is a separate ticket; you may need rebooking or cancellation (check IRCTC rules).`,
         `*Recovery Option:* ${fallback}`,
         `_Dispatched ${timeIst} IST · Dedup: ${alert.deduplicationKey}_`,
       ].join("\n"),
@@ -87,7 +88,7 @@ export function formatLocalizedAlert(
   if (channel === "SMS") {
     return {
       header: `[SMS · FOGLINE] ${alert.corridorLabel} ${alert.newStatus}`,
-      body: `FOGLINE: ${alert.corridorLabel} delayed +${alert.delayMinAtAlert}m (margin ${netMargin}). ${fallback} [Key:${alert.deduplicationKey}]`,
+      body: `FOGLINE (separate ticket): ${alert.corridorLabel} delayed +${alert.delayMinAtAlert}m (margin ${netMargin}). Second ticket may need rebooking/cancellation (check IRCTC rules). ${fallback} [Key:${alert.deduplicationKey}]`,
     };
   }
 

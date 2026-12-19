@@ -291,11 +291,12 @@ export function buildSnsAlertPayload(params: {
       })`
     : "No same-day fallback meets >= transfer + 15m constraint; manual rebooking advised.";
 
-  const subject = `[FOGLINE ALERT] ${trip.corridorLabel} — MISS_LIKELY (Risk ${evaluation.riskScore.toFixed(2)}, +${evaluation.currentDelayMin}m delay)`;
+  const subject = `[FOGLINE ALERT] ${trip.corridorLabel} — MISS_LIKELY (Separate Ticket Risk ${evaluation.riskScore.toFixed(2)}, +${evaluation.currentDelayMin}m delay)`;
   const bodyPreview = [
-    `Corridor: ${trip.corridorLabel} (${trip.leg1.trainNumber} -> ${trip.leg2.trainNumber})`,
+    `Corridor: ${trip.corridorLabel} (${trip.leg1.trainNumber} -> ${trip.leg2.trainNumber}) · Journey type: separate tickets (broken journey)`,
     `Leg 1 Projected Arr (${trip.leg1.toCode}): ${formatIstShort(evaluation.projectedLeg1Arr)} (+${evaluation.currentDelayMin}m delay)`,
     `Effective Buffer: ${evaluation.effectiveBufferMin}m | Net Margin: ${evaluation.netMarginMin}m | Risk Score: ${evaluation.riskScore.toFixed(2)}`,
+    `Notice: Because Leg 2 (${trip.leg2.trainNumber}) is a separate booking ending/starting at ${trip.leg1.toCode}, your second ticket may need rebooking or cancellation (check IRCTC rules).`,
     fallbackLine,
     ...(timetableNote ? [timetableNote] : []),
     `Dedup Key: ${decision.deduplicationKey}`,

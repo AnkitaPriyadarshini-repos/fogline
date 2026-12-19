@@ -690,8 +690,8 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
             </h1>
             <p className="mt-0.5 text-xs text-slate-600">
               {viewMode === "PASSENGER"
-                ? "Live AWS monitoring (scenario replay) & automatic fallback trains across North & East India fog corridors."
-                : "Live AWS EventBridge, Lambda, DynamoDB, and deduplicated SNS telemetry."}
+                ? "Who is this for: Rail passengers on separate tickets (broken journeys) connecting at fog-prone junctions—where a missed connection means losing your second booking."
+                : "Live AWS EventBridge, Lambda, DynamoDB, and deduplicated SNS telemetry for separate-ticket broken journeys."}
             </p>
           </div>
 

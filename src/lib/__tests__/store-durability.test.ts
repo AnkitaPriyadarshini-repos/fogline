@@ -133,6 +133,8 @@ describe("store durability: audit-trail eviction, reset semantics, and publish c
     expect(alert.bodyPreview).toContain(
       `Projected Arr (${bbs.leg1.toCode}): ${projectedArrUi}`
     );
+    expect(alert.bodyPreview).toContain("separate booking");
+    expect(alert.bodyPreview).toContain("check IRCTC rules");
 
     const fallback = bbs.evaluation.selectedFallback!;
     const fbDepUi = formatIstTime(fallback.scheduledDep);
