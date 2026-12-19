@@ -5,14 +5,17 @@ import {
   AlertTriangle,
   ArrowRight,
   Calculator,
+  Check,
   CheckCircle2,
   CloudFog,
   Eye,
   RotateCcw,
+  Share2,
   ShieldAlert,
   TrainFront,
   Zap,
 } from "lucide-react";
+import { useState } from "react";
 import { forecastCorridorFog } from "@/lib/fog-forecast";
 import {
   formatFogSeverityLabel,
@@ -24,8 +27,11 @@ import {
 import type { TripRecord } from "@/lib/types";
 import { FallbackPanel } from "./FallbackPanel";
 
+export type ViewMode = "PASSENGER" | "OPS";
+
 interface TripCardProps {
   trip: TripRecord;
+  viewMode: ViewMode;
   isSimulating: boolean;
   isHighlighted?: boolean;
   onSimulate: (
@@ -33,6 +39,7 @@ interface TripCardProps {
     options: { deltaMin?: number; reset?: boolean }
   ) => void;
   onInspect: (trip: TripRecord) => void;
+  onShare: (message: string) => void;
 }
 
 function StatusIcon({ status }: { status: TripRecord["evaluation"]["status"] }) {
@@ -41,16 +48,43 @@ function StatusIcon({ status }: { status: TripRecord["evaluation"]["status"] }) 
   return <ShieldAlert className="h-3.5 w-3.5" />;
 }
 
+function buildHumanVerdict(trip: TripRecord): string {
+  const { evaluation, leg1, stationTransferMin } = trip;
+  if (evaluation.status === "MISS_LIKELY") {
+    if (evaluation.selectedFallback) {
+      return `Likely missed connection · Switch to ${evaluation.selectedFallback.trainNumber} (+${evaluation.selectedFallback.connectionMarginMin}m safe margin)`;
+    }
+    return `Likely missed connection · No same-day fallback meets ≥ ${stationTransferMin + 15}m`;
+  }
+  if (evaluation.status === "WATCH") {
+    return `Tight connection (${formatSignedMinutes(evaluation.netMarginMin)} margin) · Monitor fog at ${leg1.toCode}`;
+  }
+  return `Comfortable connection (${formatSignedMinutes(evaluation.netMarginMin)} margin) · On track via ${leg1.toCode}`;
+}
+
+function buildShareSummary(trip: TripRecord): string {
+  const { evaluation, leg1 } = trip;
+  if (evaluation.status === "MISS_LIKELY" && evaluation.selectedFallback) {
+    return `Fogline Alert: ${leg1.trainNumber} ${leg1.trainName} +${trip.currentDelayMin}m at ${leg1.toCode} — switch to ${evaluation.selectedFallback.trainNumber} ${evaluation.selectedFallback.trainName} (+${evaluation.selectedFallback.connectionMarginMin}m margin)`;
+  }
+  return `Fogline Status (${evaluation.status}): ${trip.corridorLabel} · ${leg1.trainNumber} +${trip.currentDelayMin}m at ${leg1.toCode} (net margin ${formatSignedMinutes(evaluation.netMarginMin)})`;
+}
+
 export function TripCard({
   trip,
+  viewMode,
   isSimulating,
   isHighlighted = false,
   onSimulate,
   onInspect,
+  onShare,
 }: TripCardProps) {
+  const [copied, setCopied] = useState(false);
   const { evaluation } = trip;
   const style = STATUS_STYLES[evaluation.status];
   const isDelayed = trip.currentDelayMin > 0;
+  const isOps = viewMode === "OPS";
+
   const forecast = forecastCorridorFog({
     transferCode: trip.leg1.toCode,
     fogCorridorLevel: trip.fogCorridorLevel,
@@ -60,7 +94,9 @@ export function TripCard({
     visibilityMeters: trip.visibilityMeters,
   });
 
-  // Buffer gap bar proportions for the visual timeline strip
+  const humanVerdict = buildHumanVerdict(trip);
+  const marginTooltip = `Net margin = ${formatSignedMinutes(evaluation.netMarginMin)} | Effective buffer ${formatSignedMinutes(evaluation.effectiveBufferMin)} (${evaluation.scheduledGapMin}m gap − ${trip.currentDelayMin}m delay − ${trip.stationTransferMin}m transfer) − ${trip.personalBufferMin}m personal buffer`;
+
   const requiredBufferMin = trip.stationTransferMin + trip.personalBufferMin;
   const totalWindowMin = Math.max(
     1,
@@ -79,9 +115,25 @@ export function TripCard({
     0,
     Math.min(
       100 - delayConsumedPct - transferPct,
-      Math.round((Math.max(0, evaluation.effectiveBufferMin) / totalWindowMin) * 100)
+      Math.round(
+        (Math.max(0, evaluation.effectiveBufferMin) / totalWindowMin) * 100
+      )
     )
   );
+
+  async function handleCopyShare() {
+    const summary = buildShareSummary(trip);
+    try {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(summary);
+      }
+    } catch {
+      // Clipboard write may be restricted in non-focused contexts; still surface toast
+    }
+    setCopied(true);
+    onShare(summary);
+    window.setTimeout(() => setCopied(false), 1800);
+  }
 
   return (
     <motion.article
@@ -90,7 +142,7 @@ export function TripCard({
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, ease: "easeOut" }}
-      className={`group relative overflow-hidden rounded-xl border bg-[#FFFFFF] shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
+      className={`group relative overflow-hidden rounded-2xl border bg-[#FFFFFF] shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
         isHighlighted
           ? "border-[#4F46E5] ring-2 ring-[#4F46E5]/30"
           : "border-[#E2E8F0] hover:border-slate-300"
@@ -102,16 +154,15 @@ export function TripCard({
         aria-hidden="true"
       />
 
-      <div className="p-3.5 pl-5 sm:p-4 sm:pl-5">
-        {/* Card Header Row */}
-        <div className="flex flex-wrap items-start justify-between gap-2.5 border-b border-slate-100 pb-2.5">
+      <div className="p-4 pl-5 sm:p-5 sm:pl-6">
+        {/* Card Header Row: Human Verdict + Unified Margin + Status + Share */}
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-mono text-base font-bold tracking-tight text-[#0F172A] sm:text-lg">
                 {trip.corridorLabel}
               </h2>
 
-              {/* Corridor Fog Severity Pill */}
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium ${
                   trip.fogCorridorLevel === "SEVERE"
@@ -125,36 +176,51 @@ export function TripCard({
                 {formatFogSeverityLabel(trip.fogCorridorLevel, trip.leg1.toCode)}
               </span>
 
-              <span className="rounded-full border border-[#F59E0B]/30 bg-[#FFFBEB] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#B45309]">
-                {trip.fogSeverityMultiplier.toFixed(2)}× VOLATILITY
-              </span>
+              {isOps && (
+                <span className="rounded-full border border-[#F59E0B]/30 bg-[#FFFBEB] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#B45309]">
+                  {trip.fogSeverityMultiplier.toFixed(2)}× VOLATILITY
+                </span>
+              )}
             </div>
-            <p className="mt-0.5 font-mono text-[11px] text-slate-600">
-              {trip.corridorTag} · {trip.alertEmail} · ALERTS SENT:{" "}
-              <span className="font-semibold text-[#0F172A]">
-                {trip.alertCount}
-              </span>
+
+            {/* Crisp Human-First Verdict */}
+            <p className="mt-1 text-xs font-medium text-slate-700">
+              {humanVerdict}
             </p>
+
+            {isOps && (
+              <p className="mt-1 font-mono text-[11px] text-slate-600">
+                {trip.corridorTag} · {trip.alertEmail} · ALERTS SENT:{" "}
+                <span className="font-semibold text-[#0F172A]">
+                  {trip.alertCount}
+                </span>
+              </p>
+            )}
           </div>
 
-          {/* Right Metrics & Semantic Status Badge */}
+          {/* Right: Unified Margin Badge + Risk (Ops only) + Status + Share */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-mono text-xs">
-              <span className="text-slate-600">EFF. BUFFER </span>
+            <div
+              title={marginTooltip}
+              className="cursor-help rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-mono text-xs"
+            >
+              <span className="text-slate-600">NET MARGIN </span>
               <span
                 className="font-bold tabular-nums"
                 style={{ color: style.hex }}
               >
-                {formatSignedMinutes(evaluation.effectiveBufferMin)}
+                {formatSignedMinutes(evaluation.netMarginMin)}
               </span>
             </div>
 
-            <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-mono text-xs">
-              <span className="text-slate-600">RISK </span>
-              <span className="font-bold tabular-nums text-[#0F172A]">
-                {evaluation.riskScore.toFixed(2)}
-              </span>
-            </div>
+            {isOps && (
+              <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 font-mono text-xs">
+                <span className="text-slate-600">RISK </span>
+                <span className="font-bold tabular-nums text-[#0F172A]">
+                  {evaluation.riskScore.toFixed(2)}
+                </span>
+              </div>
+            )}
 
             <motion.span
               key={evaluation.status}
@@ -166,15 +232,32 @@ export function TripCard({
               <StatusIcon status={evaluation.status} />
               {style.label}
             </motion.span>
+
+            <button
+              type="button"
+              onClick={handleCopyShare}
+              title="Copy shareable status summary"
+              aria-label={`Copy shareable status for ${trip.corridorLabel}`}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[11px] font-medium transition-colors ${
+                copied
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                  : "border-[#E2E8F0] bg-white text-slate-600 hover:border-slate-400 hover:text-[#0F172A]"
+              }`}
+            >
+              {copied ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <Share2 className="h-3.5 w-3.5" />
+              )}
+            </button>
           </div>
         </div>
 
         {/* Interactive Horizontal Journey Progress & Transfer Bar */}
-        <div className="mt-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/90 p-3">
-          {/* Top Timeline Track: Leg 1 -> Junction Transfer Node -> Leg 2 */}
-          <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-12 lg:items-center">
+        <div className="mt-3.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/80 p-3.5">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:items-center">
             {/* Leg 1 Segment */}
-            <div className="rounded-lg border border-[#E2E8F0] bg-white p-2.5 lg:col-span-5">
+            <div className="rounded-lg border border-[#E2E8F0] bg-white p-3 lg:col-span-5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#0B1220] text-white">
@@ -194,7 +277,7 @@ export function TripCard({
                 </span>
               </div>
 
-              <div className="mt-2 grid grid-cols-2 gap-3 font-mono">
+              <div className="mt-2.5 grid grid-cols-2 gap-3 font-mono">
                 <div>
                   <div className="text-[10px] font-medium uppercase text-slate-600">
                     DEP {trip.leg1.fromCode}
@@ -244,7 +327,7 @@ export function TripCard({
               </div>
             </div>
 
-            {/* Junction Transfer Node with Pulsing Fog Halo when Delayed */}
+            {/* Junction Transfer Node with Pulsing Fog Halo */}
             <div className="flex flex-col items-center justify-center lg:col-span-2">
               <div className="relative flex items-center justify-center">
                 {isDelayed && (
@@ -276,19 +359,18 @@ export function TripCard({
                 </div>
               </div>
 
-              <div className="mt-1.5 text-center font-mono text-[10px] text-slate-600">
-                <div>XFER {trip.stationTransferMin}m · PERS {trip.personalBufferMin}m</div>
-                <div
-                  className="mt-0.5 font-bold"
-                  style={{ color: style.hex }}
-                >
-                  NET MARGIN {formatSignedMinutes(evaluation.netMarginMin)}
+              <div
+                title={marginTooltip}
+                className="mt-1.5 cursor-help text-center font-mono text-[10px] text-slate-600"
+              >
+                <div>
+                  XFER {trip.stationTransferMin}m · PERS {trip.personalBufferMin}m
                 </div>
               </div>
             </div>
 
             {/* Leg 2 Segment */}
-            <div className="rounded-lg border border-[#E2E8F0] bg-white p-2.5 lg:col-span-5">
+            <div className="rounded-lg border border-[#E2E8F0] bg-white p-3 lg:col-span-5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="flex h-6 w-6 items-center justify-center rounded-md border border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A]">
@@ -308,7 +390,7 @@ export function TripCard({
                 </span>
               </div>
 
-              <div className="mt-2 grid grid-cols-2 gap-3 font-mono">
+              <div className="mt-2.5 grid grid-cols-2 gap-3 font-mono">
                 <div>
                   <div className="text-[10px] font-medium uppercase text-slate-600">
                     DEP {trip.leg2.fromCode}
@@ -335,7 +417,7 @@ export function TripCard({
             </div>
           </div>
 
-          {/* Shaded Buffer Gap Bar — 2-Second Risk Visual */}
+          {/* Shaded Buffer Gap Bar */}
           <div className="mt-2.5 border-t border-slate-200/80 pt-2">
             <div className="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] font-medium text-slate-600">
               <span>
@@ -371,12 +453,12 @@ export function TripCard({
                     width: `${remainingMarginPct}%`,
                     backgroundColor: style.hex,
                   }}
-                  title={`Remaining effective buffer: ${evaluation.effectiveBufferMin}m`}
+                  title={`Net margin: ${formatSignedMinutes(evaluation.netMarginMin)}`}
                 />
               )}
             </div>
 
-            {/* +30m / +60m / +90m Fog-Persistence Forecast Micro-Strip */}
+            {/* +30m / +60m / +90m Fog Forecast Strip */}
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[10px]">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-bold text-slate-700">
@@ -416,7 +498,7 @@ export function TripCard({
           </div>
         </div>
 
-        {/* Tactile Simulation Controls & Formula Audit Button */}
+        {/* Simulation Controls & Audit Trigger */}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="mr-1 inline-flex items-center gap-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-600">
@@ -446,7 +528,7 @@ export function TripCard({
                 isSimulating || trip.currentDelayMin === trip.baselineDelayMin
               }
               onClick={() => onSimulate(trip.id, { reset: true })}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1 font-mono text-xs font-medium text-[#475569] transition-all hover:border-slate-400 hover:text-[#0F172A] active:scale-[0.96] disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1 font-mono text-xs font-medium text-slate-600 transition-all hover:border-slate-400 hover:text-[#0F172A] active:scale-[0.96] disabled:opacity-40"
             >
               <RotateCcw className="h-3 w-3" />
               Reset
@@ -459,7 +541,7 @@ export function TripCard({
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1 font-mono text-xs font-semibold text-[#0F172A] shadow-sm transition-all hover:border-[#4F46E5] hover:text-[#4F46E5] active:scale-[0.98]"
           >
             <Calculator className="h-3.5 w-3.5" />
-            Formula &amp; Event Audit
+            {isOps ? "Formula & Event Audit" : "Timeline & Details"}
           </button>
         </div>
 

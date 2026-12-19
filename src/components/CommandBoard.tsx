@@ -1,11 +1,20 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { BellRing, Radio, ShieldCheck, X } from "lucide-react";
+import {
+  BellRing,
+  Check,
+  Radio,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import type {
   AlertDispatchRecord,
   CreateTripInput,
+  RiskStatus,
   StoreSnapshot,
   TripRecord,
 } from "@/lib/types";
@@ -15,9 +24,18 @@ import { AwsArchitectureModal } from "./AwsArchitectureModal";
 import { CorridorSchematic } from "./CorridorSchematic";
 import { KpiStrip } from "./KpiStrip";
 import { RiskBreakdown } from "./RiskBreakdown";
-import { TopBar, type FilterOption } from "./TopBar";
-import { TripCard } from "./TripCard";
+import { TopBar } from "./TopBar";
+import { TripCard, type ViewMode } from "./TripCard";
 import { WebhookModal, type WebhookPayload } from "./WebhookModal";
+
+type FilterOption = "ALL" | RiskStatus;
+
+const FILTER_LABELS: Array<{ key: FilterOption; label: string; dotClass: string }> = [
+  { key: "ALL", label: "ALL", dotClass: "bg-slate-400" },
+  { key: "SAFE", label: "SAFE", dotClass: "bg-[#059669]" },
+  { key: "WATCH", label: "WATCH", dotClass: "bg-[#D97706]" },
+  { key: "MISS_LIKELY", label: "MISS_LIKELY", dotClass: "bg-[#DC2626]" },
+];
 
 interface CommandBoardProps {
   initialSnapshot: StoreSnapshot;
@@ -25,7 +43,7 @@ interface CommandBoardProps {
 
 interface StatusToast {
   id: string;
-  kind: "INFO" | "ALERT";
+  kind: "INFO" | "ALERT" | "COPIED";
   title: string;
   subtitle: string;
   detail: string;
@@ -34,6 +52,7 @@ interface StatusToast {
 
 export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
   const [snapshot, setSnapshot] = useState<StoreSnapshot>(initialSnapshot);
+  const [viewMode, setViewMode] = useState<ViewMode>("PASSENGER");
   const [filter, setFilter] = useState<FilterOption>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [simulatingId, setSimulatingId] = useState<string | null>(null);
@@ -48,19 +67,6 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
   const [webhookModalOpen, setWebhookModalOpen] = useState(false);
   const [toast, setToast] = useState<StatusToast | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
-
-  function handleSelectFromSchematic(tripId: string) {
-    setFilter("ALL");
-    setSearchQuery("");
-    setHighlightedTripId(tripId);
-    window.requestAnimationFrame(() => {
-      const el = document.getElementById(`trip-${tripId}`);
-      el?.scrollIntoView({ behavior: "smooth", block: "center" });
-    });
-    window.setTimeout(() => {
-      setHighlightedTripId((curr) => (curr === tripId ? null : curr));
-    }, 2000);
-  }
 
   const counts = useMemo<Record<FilterOption, number>>(() => {
     return {
@@ -112,6 +118,26 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
     [snapshot.trips]
   );
 
+  function handleSelectFromSchematic(tripId: string) {
+    setFilter("ALL");
+    setSearchQuery("");
+    setHighlightedTripId(tripId);
+    window.requestAnimationFrame(() => {
+      const el = document.getElementById(`trip-${tripId}`);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    window.setTimeout(() => {
+      setHighlightedTripId((curr) => (curr === tripId ? null : curr));
+    }, 2000);
+  }
+
+  function handleScrollToCorridors() {
+    setFilter("ALL");
+    setSearchQuery("");
+    const el = document.getElementById("corridor-schematic");
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   async function handleSimulate(
     tripId: string,
     options: { deltaMin?: number; reset?: boolean }
@@ -157,7 +183,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
             ? "BASELINE DELAY RESTORED"
             : `SIMULATED +${options.deltaMin ?? 0}M FOG DELAY`,
           subtitle: `${data.trip.corridorLabel} → ${data.trip.evaluation.status}`,
-          detail: `Effective buffer ${data.trip.evaluation.effectiveBufferMin}m · Net margin ${data.trip.evaluation.netMarginMin}m`,
+          detail: `Net margin ${data.trip.evaluation.netMarginMin}m`,
         });
       }
     } catch (err) {
@@ -186,12 +212,12 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
       setToast({
         id: `eb-poll-${Date.now()}`,
         kind: "INFO",
-        title: "EVENTBRIDGE 5M SCAN COMPLETE",
-        subtitle: `Evaluated ${data.polledCount} corridors via risk-evaluator`,
+        title: "EVENTBRIDGE SCAN COMPLETE",
+        subtitle: `Synced ${data.polledCount} corridors via risk-evaluator`,
         detail:
           data.suppressedCount > 0
-            ? `Appended audit events · ${data.suppressedCount} duplicate SNS alert(s) suppressed`
-            : "Appended live EventBridge audit events to all monitored trips",
+            ? `${data.suppressedCount} duplicate SNS alert(s) suppressed`
+            : "All monitored corridors verified",
       });
     } catch (err) {
       setErrorBanner(
@@ -284,13 +310,9 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         mode={snapshot.mode}
         region={snapshot.region}
         lastPolledAt={snapshot.lastPolledAt}
-        filter={filter}
-        onFilterChange={setFilter}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        counts={counts}
         alertCount={totalAlertsDispatched}
         isPolling={isPolling}
+        onScrollToCorridors={handleScrollToCorridors}
         onPollAll={handlePollAll}
         onOpenAddModal={() => setAddModalOpen(true)}
         onOpenAlertLog={() => setAlertLogOpen(true)}
@@ -298,24 +320,70 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         onOpenWebhook={() => setWebhookModalOpen(true)}
       />
 
-      <main className="mx-auto max-w-[1440px] px-4 py-4 lg:px-8">
-        {/* Console Section Header */}
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+      <main className="mx-auto max-w-[1440px] px-4 py-5 lg:px-8">
+        {/* Clean Page Header + Passenger / AWS Ops Segmented Toggle */}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-slate-600">
-              <span>NORTH &amp; EAST INDIA WINTER FOG OPERATIONS</span>
-              <span className="rounded border border-[#F59E0B]/30 bg-[#FFFBEB] px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309]">
-                EVENTBRIDGE · LAMBDA · DYNAMODB · SNS
-              </span>
-            </div>
-            <h1 className="mt-0.5 text-xl font-bold tracking-[-0.02em] text-[#0F172A] sm:text-2xl">
-              Railway Connection Command Board
+            <h1 className="text-xl font-bold tracking-[-0.02em] text-[#0F172A] sm:text-2xl">
+              Winter Fog Connection Monitor
             </h1>
+            <p className="mt-0.5 text-xs text-slate-600">
+              {viewMode === "PASSENGER"
+                ? "Live transfer risk & automatic fallback trains across North & East India fog corridors."
+                : "Live AWS EventBridge, Lambda, DynamoDB, and deduplicated SNS telemetry."}
+            </p>
           </div>
-          <div className="rounded-lg border border-[#E2E8F0] bg-white/90 px-3 py-1 font-mono text-[11px] text-slate-600 shadow-sm">
-            FORMULA: (LEG2_DEP − (LEG1_ARR + DELAY)) − TRANSFER − PERSONAL
+
+          {/* Segmented Passenger | AWS Ops Toggle */}
+          <div className="flex items-center gap-2">
+            <div
+              role="group"
+              aria-label="Console view mode"
+              className="inline-flex rounded-xl border border-[#E2E8F0] bg-white p-1 shadow-sm"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode("PASSENGER")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                  viewMode === "PASSENGER"
+                    ? "bg-[#0B1220] text-white shadow-sm"
+                    : "text-slate-600 hover:text-[#0F172A]"
+                }`}
+              >
+                Passenger
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("OPS")}
+                className={`rounded-lg px-3 py-1.5 font-mono text-xs font-semibold transition-all ${
+                  viewMode === "OPS"
+                    ? "bg-[#4F46E5] text-white shadow-sm"
+                    : "text-slate-600 hover:text-[#0F172A]"
+                }`}
+              >
+                AWS Ops
+              </button>
+            </div>
           </div>
         </div>
+
+        {/* Ops-Only Engineering Telemetry Ribbon */}
+        {viewMode === "OPS" && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C7D2FE] bg-[#EEF2FF]/70 px-3.5 py-2 font-mono text-[11px] text-[#1E1B4B]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-[#0B1220] px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                {snapshot.mode} · {snapshot.region}
+              </span>
+              <span>
+                FORMULA: (LEG2_DEP − (LEG1_ARR + DELAY)) − TRANSFER − PERSONAL
+              </span>
+            </div>
+            <span className="inline-flex items-center gap-1 text-[#4338CA]">
+              <ShieldAlert className="h-3.5 w-3.5 text-[#F59E0B]" />
+              DEDUP: SNS FIRES ON MISS_LIKELY OR +30M WORSENING
+            </span>
+          </div>
+        )}
 
         {errorBanner && (
           <div className="mb-4 flex items-center justify-between rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 font-mono text-xs text-[#DC2626]">
@@ -338,7 +406,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         />
 
         {/* Interactive Live Fog Corridor Schematic Strip */}
-        <div className="mt-3.5">
+        <div className="mt-4">
           <CorridorSchematic
             trips={snapshot.trips}
             activeTripId={highlightedTripId}
@@ -346,17 +414,73 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
           />
         </div>
 
+        {/* Clean Workspace Filter + Search Toolbar */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5">
+          <nav
+            aria-label="Filter corridors by status"
+            className="flex flex-wrap items-center gap-1 rounded-xl border border-[#E2E8F0] bg-white p-1 shadow-sm"
+          >
+            {FILTER_LABELS.map((item) => {
+              const active = filter === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setFilter(item.key)}
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 font-mono text-[11px] font-semibold transition-all ${
+                    active
+                      ? "bg-[#0B1220] text-white shadow-sm"
+                      : "text-slate-600 hover:bg-slate-50 hover:text-[#0F172A]"
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${item.dotClass}`} />
+                  {item.label}
+                  <span
+                    className={`tabular-nums ${
+                      active ? "text-slate-300" : "text-slate-500"
+                    }`}
+                  >
+                    {counts[item.key]}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="relative min-w-[240px] flex-1 sm:w-80 sm:flex-none">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search train #, name, or station..."
+              aria-label="Search corridors by train number, name, or station code"
+              className="w-full rounded-xl border border-[#E2E8F0] bg-white py-2 pl-8 pr-8 font-mono text-xs text-[#0F172A] shadow-sm placeholder:text-slate-500 focus:border-[#4F46E5] focus:outline-none focus:ring-2 focus:ring-[#4F46E5]/15"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
         {/* Connection Cards List */}
         <section
           aria-label="Monitored connecting train corridors"
-          className="mt-3.5 space-y-3.5"
+          className="mt-4 space-y-4"
         >
           {filteredTrips.length === 0 ? (
-            <div className="rounded-xl border border-[#E2E8F0] bg-white p-8 text-center shadow-[0_1px_3px_rgba(15,23,42,0.06)]">
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-8 text-center shadow-sm">
               <div className="font-mono text-sm font-bold text-[#0F172A]">
                 No matching railway corridors
               </div>
-              <p className="mt-1 font-mono text-xs text-[#475569]">
+              <p className="mt-1 font-mono text-xs text-slate-600">
                 {searchQuery
                   ? `No trains or stations matched "${searchQuery}" under ${filter}.`
                   : `No corridors currently in ${filter} state.`}
@@ -377,30 +501,42 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
               <TripCard
                 key={trip.id}
                 trip={trip}
+                viewMode={viewMode}
                 isSimulating={simulatingId === trip.id}
                 isHighlighted={highlightedTripId === trip.id}
                 onSimulate={handleSimulate}
                 onInspect={(t) => setInspectedTripId(t.id)}
+                onShare={(summary) =>
+                  setToast({
+                    id: `share-${Date.now()}`,
+                    kind: "COPIED",
+                    title: "STATUS COPIED TO CLIPBOARD",
+                    subtitle: trip.corridorLabel,
+                    detail: summary,
+                  })
+                }
               />
             ))
           )}
         </section>
 
-        {/* Architectural Telemetry Footer */}
-        <footer className="mt-8 rounded-xl border border-[#E2E8F0] bg-white/90 px-4 py-3 font-mono text-[11px] text-[#475569] shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>
-              PIPELINE: AMPLIFY NEXT.JS → API ROUTES → DYNAMODB (FoglineTrips) ←
-              EVENTBRIDGE (rate 5m) → LAMBDA (risk-evaluator) → SNS (fogline-alerts)
-            </span>
-            <span className="font-semibold text-[#0F172A]">
-              WINTER HACKS 2026 · REGION {snapshot.region}
-            </span>
-          </div>
-        </footer>
+        {/* Subtle Footer */}
+        {viewMode === "OPS" && (
+          <footer className="mt-8 rounded-xl border border-[#E2E8F0] bg-white/90 px-4 py-3 font-mono text-[11px] text-slate-600 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                PIPELINE: AMPLIFY NEXT.JS → API ROUTES → DYNAMODB (FoglineTrips) ←
+                EVENTBRIDGE (rate 5m) → LAMBDA (risk-evaluator) → SNS (fogline-alerts)
+              </span>
+              <span className="font-semibold text-[#0F172A]">
+                WINTER HACKS 2026 · REGION {snapshot.region}
+              </span>
+            </div>
+          </footer>
+        )}
       </main>
 
-      {/* Live Toast Notification (Simulation / EventBridge / SNS) */}
+      {/* Live Toast Notification */}
       <AnimatePresence>
         {toast && (
           <motion.div
@@ -414,7 +550,9 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
                 ? toast.alertEntry.suppressed
                   ? "border-[#FDE68A]"
                   : "border-[#FECACA]"
-                : "border-[#C7D2FE]"
+                : toast.kind === "COPIED"
+                  ? "border-emerald-200"
+                  : "border-[#C7D2FE]"
             }`}
           >
             <div className="flex items-start justify-between gap-2">
@@ -431,6 +569,11 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
                       <span className="text-[#DC2626]">{toast.title}</span>
                     </>
                   )
+                ) : toast.kind === "COPIED" ? (
+                  <>
+                    <Check className="h-4 w-4 text-[#059669]" />
+                    <span className="text-[#059669]">{toast.title}</span>
+                  </>
                 ) : (
                   <>
                     <Radio className="h-4 w-4 text-[#4F46E5]" />
@@ -451,12 +594,12 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
             <div className="mt-1.5 font-mono text-xs font-semibold text-[#0F172A]">
               {toast.subtitle}
             </div>
-            <p className="mt-1 font-mono text-[11px] text-[#475569]">
+            <p className="mt-1 font-mono text-[11px] text-slate-600">
               {toast.detail}
             </p>
             {toast.alertEntry && (
               <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 font-mono text-[10px]">
-                <span className="text-[#475569]">
+                <span className="text-slate-600">
                   KEY: {toast.alertEntry.deduplicationKey}
                 </span>
                 <button
