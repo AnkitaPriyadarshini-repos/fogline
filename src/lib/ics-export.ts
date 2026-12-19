@@ -46,6 +46,7 @@ export function buildFallbackIcs(params: {
     `Trigger: Leg 1 (${leg1TrainNumber}) delayed +${currentDelayMin}m`,
     `Transfer Allowance: ${stationTransferMin}m | Safe Margin: +${fallback.connectionMarginMin}m`,
     `Seat Availability: ${fallback.seatClassSummary}`,
+    ...(fallback.timetableLabel ? [`Schedule: ${fallback.timetableLabel}`] : []),
   ].join("\n");
 
   const lines = [

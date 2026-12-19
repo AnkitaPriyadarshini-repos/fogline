@@ -9,11 +9,13 @@ import {
   Webhook,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { formatIstTime } from "@/lib/format";
 import type { BackendMode } from "@/lib/types";
 
 interface TopBarProps {
   mode: BackendMode;
   region: string;
+  scenarioAnchoredAt: string;
   lastPolledAt: string;
   alertCount: number;
   isPolling: boolean;
@@ -39,6 +41,7 @@ function formatRelativeSync(iso: string, nowMs: number): string {
 export function TopBar({
   mode,
   region,
+  scenarioAnchoredAt,
   lastPolledAt,
   alertCount,
   isPolling,
@@ -51,6 +54,7 @@ export function TopBar({
 }: TopBarProps) {
   const isAwsLive = mode === "AWS LIVE";
   const [nowMs, setNowMs] = useState<number>(() => Date.parse(lastPolledAt) || 0);
+  const anchoredIst = formatIstTime(scenarioAnchoredAt);
 
   useEffect(() => {
     setNowMs(Date.now());
@@ -101,6 +105,13 @@ export function TopBar({
               </span>
               <span className="hidden sm:inline">Live Weather · Simulated Timetable</span>
               <span className="sm:hidden">{isAwsLive ? "AWS LIVE" : "SIM"}</span>
+            </span>
+
+            <span
+              title={`Persisted scenario clock anchor (${scenarioAnchoredAt}) — remains static across reloads and polls until owner re-anchors`}
+              className="hidden items-center gap-1 whitespace-nowrap rounded-full border border-indigo-400/30 bg-indigo-500/15 px-2.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-indigo-200 xl:inline-flex"
+            >
+              Scenario clock anchored at {anchoredIst} IST
             </span>
           </div>
 

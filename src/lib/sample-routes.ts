@@ -75,51 +75,45 @@ export function getSeedScheduleMap(
 > {
   return {
     "trip-bbs-hwh-ndls": {
-      // 12278 scenario 08:40 -> 15:35 connecting to real 12301 Howrah Rajdhani 16:50 -> 10:05 (+1)
+      // Illustrative replay window for 12278 -> real 12301 Howrah Rajdhani 16:50 -> 10:05 (+1)
       leg1Dep: buildFixedCycleIstIso(16, 50, -490, referenceNow),
       leg1Arr: buildFixedCycleIstIso(16, 50, -75, referenceNow),
       leg2Dep: buildFixedCycleIstIso(16, 50, 0, referenceNow),
       leg2Arr: buildFixedCycleIstIso(16, 50, 1035, referenceNow),
       fallbacks: [
         {
+          // Illustrative replay window for 12273
           dep: buildFixedCycleIstIso(16, 50, 55, referenceNow),
           arr: buildFixedCycleIstIso(16, 50, 1115, referenceNow),
-        },
-        {
-          dep: buildFixedCycleIstIso(16, 50, 165, referenceNow),
-          arr: buildFixedCycleIstIso(16, 50, 1485, referenceNow),
-        },
-        {
-          dep: buildFixedCycleIstIso(16, 50, 305, referenceNow),
-          arr: buildFixedCycleIstIso(16, 50, 1685, referenceNow),
         },
       ],
     },
     "trip-hwh-cnb-ndls": {
-      // Verbatim real IRCTC overnight pairing: 12305 (HWH 14:05 -> CNB 04:45) -> 12033 (CNB 06:00 -> NDLS 11:20)
+      // Verified overnight pairing: 12305 (HWH 14:05 -> CNB 04:45) -> 12033 (CNB 06:00 -> NDLS 11:20)
       leg1Dep: buildFixedCycleIstIso(6, 0, -955, referenceNow),
       leg1Arr: buildFixedCycleIstIso(6, 0, -75, referenceNow),
       leg2Dep: buildFixedCycleIstIso(6, 0, 0, referenceNow),
       leg2Arr: buildFixedCycleIstIso(6, 0, 320, referenceNow),
       fallbacks: [
         {
-          // Real 12419 Gomti Express: CNB 07:36 -> NDLS 15:00
+          // Verified 12419 Gomti Express: CNB 07:36 -> NDLS 15:00
           dep: buildFixedCycleIstIso(6, 0, 96, referenceNow),
           arr: buildFixedCycleIstIso(6, 0, 540, referenceNow),
         },
         {
-          // Real 12553 Vaishali SF Exp: CNB 23:55 -> NDLS 06:45 (+1)
-          dep: buildFixedCycleIstIso(6, 0, 1075, referenceNow),
-          arr: buildFixedCycleIstIso(6, 0, 1485, referenceNow),
+          // Verified 12561 Swatantrata Senani Exp: CNB 09:40 -> NDLS 15:40
+          dep: buildFixedCycleIstIso(6, 0, 220, referenceNow),
+          arr: buildFixedCycleIstIso(6, 0, 580, referenceNow),
         },
         {
-          dep: buildFixedCycleIstIso(6, 0, 1230, referenceNow),
-          arr: buildFixedCycleIstIso(6, 0, 1650, referenceNow),
+          // Verified 12553 Vaishali SF Exp: CNB 23:55 -> NDLS 06:45 (+1)
+          dep: buildFixedCycleIstIso(6, 0, 1075, referenceNow),
+          arr: buildFixedCycleIstIso(6, 0, 1485, referenceNow),
         },
       ],
     },
     "trip-lko-mb-dec": {
-      // Real 12229 Lucknow Mail (LKO 22:00 -> MB 03:25) -> 15014 (04:20 replay window) -> fallbacks 15909 / real 14311 (08:08 -> 12:23)
+      // 12229 (LKO 22:00 -> MB 03:25) -> 15014 (04:20 illustrative replay window) -> 15909 (illustrative) / 14311 (08:08 -> 12:23)
       leg1Dep: buildFixedCycleIstIso(4, 20, -380, referenceNow),
       leg1Arr: buildFixedCycleIstIso(4, 20, -55, referenceNow),
       leg2Dep: buildFixedCycleIstIso(4, 20, 0, referenceNow),
@@ -130,13 +124,9 @@ export function getSeedScheduleMap(
           arr: buildFixedCycleIstIso(4, 20, 420, referenceNow),
         },
         {
-          // Real 14311 Ala Hazrat Express: MB 08:08 -> DEC 12:23
+          // Verified 14311 Ala Hazrat Express: MB 08:08 -> DEC 12:23
           dep: buildFixedCycleIstIso(4, 20, 228, referenceNow),
           arr: buildFixedCycleIstIso(4, 20, 483, referenceNow),
-        },
-        {
-          dep: buildFixedCycleIstIso(4, 20, 295, referenceNow),
-          arr: buildFixedCycleIstIso(4, 20, 625, referenceNow),
         },
       ],
     },
@@ -157,6 +147,8 @@ export function createSeedState(referenceNow: Date = new Date()): {
       id: "trip-bbs-hwh-ndls",
       corridorLabel: "BBS → HWH → NDLS",
       corridorTag: "[Scenario] EAST COAST → EASTERN RLY · HOWRAH GATEWAY",
+      timetableType: "ILLUSTRATIVE",
+      timetableLabel: "illustrative timetable",
       fogCorridorLevel: "MODERATE",
       fogSeverityMultiplier: FOG_MULTIPLIER_BY_LEVEL.MODERATE,
       leg1: {
@@ -199,26 +191,8 @@ export function createSeedState(referenceNow: Date = new Date()): {
           scheduledArr: schedules["trip-bbs-hwh-ndls"].fallbacks[0].arr,
           platform: "PF-08",
           seatClassSummary: "2A / 3A Available (illustrative)",
-        },
-        {
-          trainNumber: "12303",
-          trainName: "Poorva Express",
-          fromCode: "HWH",
-          toCode: "NDLS",
-          scheduledDep: schedules["trip-bbs-hwh-ndls"].fallbacks[1].dep,
-          scheduledArr: schedules["trip-bbs-hwh-ndls"].fallbacks[1].arr,
-          platform: "PF-11",
-          seatClassSummary: "3A / SL RAC (illustrative)",
-        },
-        {
-          trainNumber: "12311",
-          trainName: "Netaji Express",
-          fromCode: "HWH",
-          toCode: "NDLS",
-          scheduledDep: schedules["trip-bbs-hwh-ndls"].fallbacks[2].dep,
-          scheduledArr: schedules["trip-bbs-hwh-ndls"].fallbacks[2].arr,
-          platform: "PF-14",
-          seatClassSummary: "2A / 3A / SL (illustrative)",
+          timetableType: "ILLUSTRATIVE",
+          timetableLabel: "illustrative timetable",
         },
       ],
     },
@@ -226,6 +200,8 @@ export function createSeedState(referenceNow: Date = new Date()): {
       id: "trip-hwh-cnb-ndls",
       corridorLabel: "HWH → CNB → NDLS",
       corridorTag: "[Scenario] NORTH CENTRAL RLY · KANPUR INDO-GANGETIC FOG",
+      timetableType: "VERIFIED_IRCTC",
+      timetableLabel: "Overnight 04:45 -> 06:00 Shatabdi",
       fogCorridorLevel: "SEVERE",
       fogSeverityMultiplier: FOG_MULTIPLIER_BY_LEVEL.SEVERE,
       leg1: {
@@ -268,26 +244,32 @@ export function createSeedState(referenceNow: Date = new Date()): {
           scheduledArr: schedules["trip-hwh-cnb-ndls"].fallbacks[0].arr,
           platform: "PF-04",
           seatClassSummary: "CC / 2S Available (illustrative)",
-        },
-        {
-          trainNumber: "12553",
-          trainName: "Vaishali SF Express",
-          fromCode: "CNB",
-          toCode: "NDLS",
-          scheduledDep: schedules["trip-hwh-cnb-ndls"].fallbacks[1].dep,
-          scheduledArr: schedules["trip-hwh-cnb-ndls"].fallbacks[1].arr,
-          platform: "PF-05",
-          seatClassSummary: "3A / SL Available (illustrative)",
+          timetableType: "VERIFIED_IRCTC",
+          timetableLabel: "CNB 07:36 -> NDLS 15:00",
         },
         {
           trainNumber: "12561",
           trainName: "Swatantrata Senani Exp",
           fromCode: "CNB",
           toCode: "NDLS",
-          scheduledDep: schedules["trip-hwh-cnb-ndls"].fallbacks[2].dep,
-          scheduledArr: schedules["trip-hwh-cnb-ndls"].fallbacks[2].arr,
+          scheduledDep: schedules["trip-hwh-cnb-ndls"].fallbacks[1].dep,
+          scheduledArr: schedules["trip-hwh-cnb-ndls"].fallbacks[1].arr,
           platform: "PF-03",
           seatClassSummary: "2A / 3A Available (illustrative)",
+          timetableType: "VERIFIED_IRCTC",
+          timetableLabel: "CNB 09:40 -> NDLS 15:40",
+        },
+        {
+          trainNumber: "12553",
+          trainName: "Vaishali SF Express",
+          fromCode: "CNB",
+          toCode: "NDLS",
+          scheduledDep: schedules["trip-hwh-cnb-ndls"].fallbacks[2].dep,
+          scheduledArr: schedules["trip-hwh-cnb-ndls"].fallbacks[2].arr,
+          platform: "PF-05",
+          seatClassSummary: "3A / SL Available (illustrative)",
+          timetableType: "VERIFIED_IRCTC",
+          timetableLabel: "CNB 23:55 -> NDLS 06:45",
         },
       ],
     },
@@ -295,6 +277,8 @@ export function createSeedState(referenceNow: Date = new Date()): {
       id: "trip-lko-mb-dec",
       corridorLabel: "LKO → MB → DEC",
       corridorTag: "[Scenario] NORTHERN RLY · MORADABAD TERAI FOG (< 50M)",
+      timetableType: "ILLUSTRATIVE",
+      timetableLabel: "illustrative timetable",
       fogCorridorLevel: "SEVERE",
       fogSeverityMultiplier: FOG_MULTIPLIER_BY_LEVEL.SEVERE,
       leg1: {
@@ -337,6 +321,8 @@ export function createSeedState(referenceNow: Date = new Date()): {
           scheduledArr: schedules["trip-lko-mb-dec"].fallbacks[0].arr,
           platform: "PF-01",
           seatClassSummary: "2A / 3A / SL Available (illustrative)",
+          timetableType: "ILLUSTRATIVE",
+          timetableLabel: "illustrative timetable",
         },
         {
           trainNumber: "14311",
@@ -347,16 +333,8 @@ export function createSeedState(referenceNow: Date = new Date()): {
           scheduledArr: schedules["trip-lko-mb-dec"].fallbacks[1].arr,
           platform: "PF-04",
           seatClassSummary: "2A / 3A / SL Available (illustrative)",
-        },
-        {
-          trainNumber: "14207",
-          trainName: "Padmavat Express",
-          fromCode: "MB",
-          toCode: "DEC",
-          scheduledDep: schedules["trip-lko-mb-dec"].fallbacks[2].dep,
-          scheduledArr: schedules["trip-lko-mb-dec"].fallbacks[2].arr,
-          platform: "PF-02",
-          seatClassSummary: "2A / 3A Available (illustrative)",
+          timetableType: "VERIFIED_IRCTC",
+          timetableLabel: "MB 08:08 -> DEC 12:23",
         },
       ],
     },

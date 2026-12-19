@@ -275,8 +275,20 @@ export function buildSnsAlertPayload(params: {
 }): AlertDispatchRecord {
   const { trip, evaluation, decision, previousStatus, transport, nowIso } =
     params;
+  const timetableNote =
+    trip.timetableType === "ILLUSTRATIVE" ||
+    evaluation.selectedFallback?.timetableType === "ILLUSTRATIVE"
+      ? "Timetable Note: illustrative timetable"
+      : trip.timetableLabel
+        ? `Timetable Note: ${trip.timetableLabel}`
+        : null;
+
   const fallbackLine = evaluation.selectedFallback
-    ? `Recommended Fallback: ${evaluation.selectedFallback.trainNumber} ${evaluation.selectedFallback.trainName} (Dep ${formatIstShort(evaluation.selectedFallback.scheduledDep)}, +${evaluation.selectedFallback.connectionMarginMin}m net transfer margin)`
+    ? `Recommended Fallback: ${evaluation.selectedFallback.trainNumber} ${evaluation.selectedFallback.trainName} (Dep ${formatIstShort(evaluation.selectedFallback.scheduledDep)}, +${evaluation.selectedFallback.connectionMarginMin}m net transfer margin${
+        evaluation.selectedFallback.timetableType === "ILLUSTRATIVE"
+          ? ", illustrative timetable"
+          : ""
+      })`
     : "No same-day fallback meets >= transfer + 15m constraint; manual rebooking advised.";
 
   const subject = `[FOGLINE ALERT] ${trip.corridorLabel} — MISS_LIKELY (Risk ${evaluation.riskScore.toFixed(2)}, +${evaluation.currentDelayMin}m delay)`;
@@ -285,6 +297,7 @@ export function buildSnsAlertPayload(params: {
     `Leg 1 Projected Arr (${trip.leg1.toCode}): ${formatIstShort(evaluation.projectedLeg1Arr)} (+${evaluation.currentDelayMin}m delay)`,
     `Effective Buffer: ${evaluation.effectiveBufferMin}m | Net Margin: ${evaluation.netMarginMin}m | Risk Score: ${evaluation.riskScore.toFixed(2)}`,
     fallbackLine,
+    ...(timetableNote ? [timetableNote] : []),
     `Dedup Key: ${decision.deduplicationKey}`,
   ].join("\n");
 

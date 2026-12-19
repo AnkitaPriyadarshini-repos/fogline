@@ -110,10 +110,18 @@ export function FallbackPanel({
                   {fallback.trainName}
                 </span>
               </div>
-              <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px] text-[#4338CA]">
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#4338CA]">
                 <span>{fallback.platform}</span>
                 <span>·</span>
                 <span>{fallback.seatClassSummary}</span>
+                {fallback.timetableLabel && (
+                  <>
+                    <span>·</span>
+                    <span className="rounded bg-white/80 px-1.5 py-0.2 text-[10px] font-semibold text-[#312E81]">
+                      {fallback.timetableLabel}
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </div>

@@ -17,6 +17,7 @@ export async function GET() {
         mode: snapshot.mode,
         region: snapshot.region,
         count: snapshot.trips.length,
+        scenarioAnchoredAt: snapshot.scenarioAnchoredAt,
         lastPolledAt: snapshot.lastPolledAt,
         trips: snapshot.trips,
         alertLog: snapshot.alertLog,

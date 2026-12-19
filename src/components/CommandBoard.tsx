@@ -70,6 +70,7 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [simulatingId, setSimulatingId] = useState<string | null>(null);
   const [isPolling, setIsPolling] = useState(false);
+  const [isReanchoring, setIsReanchoring] = useState(false);
   const [isReplayingSurge, setIsReplayingSurge] = useState(false);
   const [surgeChips, setSurgeChips] = useState<SurgeStepChip[]>([]);
   const [inspectedTripId, setInspectedTripId] = useState<string | null>(null);
@@ -604,11 +605,46 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
     await handleSimulate("trip-bbs-hwh-ndls", { reset: true });
   }
 
+  async function handleReanchorClock() {
+    setIsReanchoring(true);
+    setErrorBanner(null);
+    try {
+      const response = await fetch("/api/reanchor", {
+        method: "POST",
+        headers: buildActionHeaders(),
+        body: "{}",
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        snapshot?: StoreSnapshot;
+        scenarioAnchoredAt?: string;
+        error?: string;
+      };
+      if (!response.ok || !data.snapshot) {
+        throw new Error(data.error || `Re-anchor failed (${response.status})`);
+      }
+      setSnapshot(data.snapshot);
+      setToast({
+        id: `reanchor-${Date.now()}`,
+        kind: "INFO",
+        title: "SCENARIO CLOCK RE-ANCHORED",
+        subtitle: `Anchored at ${data.scenarioAnchoredAt}`,
+        detail: "Static scenario timetable anchor updated server-side.",
+      });
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : "Failed to re-anchor scenario clock"
+      );
+    } finally {
+      setIsReanchoring(false);
+    }
+  }
+
   return (
     <div className="min-h-screen overflow-x-hidden fog-atmosphere-bg">
       <TopBar
         mode={snapshot.mode}
         region={snapshot.region}
+        scenarioAnchoredAt={snapshot.scenarioAnchoredAt}
         lastPolledAt={snapshot.lastPolledAt}
         alertCount={totalAlertsDispatched}
         isPolling={isPolling}
@@ -704,6 +740,15 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
                 >
                   <RotateCcw className="h-3 w-3" />
                   Reset BBS
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isReanchoring}
+                  onClick={handleReanchorClock}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#C7D2FE] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1E1B4B] hover:border-[#4F46E5] hover:text-[#4F46E5] active:scale-95 disabled:opacity-50"
+                >
+                  {isReanchoring ? "Re-anchoring..." : "Re-anchor scenario to now"}
                 </button>
               </div>
             </div>

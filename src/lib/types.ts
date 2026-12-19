@@ -14,6 +14,8 @@ export interface TrainLeg {
   platform: string;
 }
 
+export type TimetableSourceType = "VERIFIED_IRCTC" | "ILLUSTRATIVE";
+
 export interface FallbackTrain {
   trainNumber: string;
   trainName: string;
@@ -23,6 +25,8 @@ export interface FallbackTrain {
   scheduledArr: string;
   platform: string;
   seatClassSummary: string;
+  timetableType?: TimetableSourceType;
+  timetableLabel?: string;
 }
 
 export interface SelectedFallback extends FallbackTrain {
@@ -131,6 +135,8 @@ export interface TripRecord {
   id: string;
   corridorLabel: string;
   corridorTag: string;
+  timetableType?: TimetableSourceType;
+  timetableLabel?: string;
   fogCorridorLevel: "LOW" | "MODERATE" | "SEVERE";
   fogSeverityMultiplier: number;
   leg1: TrainLeg;
@@ -191,6 +197,7 @@ export interface StoreSnapshot {
   count?: number;
   trips: TripRecord[];
   alertLog: AlertDispatchRecord[];
+  scenarioAnchoredAt: string;
   lastPolledAt: string;
   serviceHealth?: ServiceHealthFlags;
 }

@@ -49,6 +49,7 @@ interface AwsConfig {
 interface MemoryStoreState {
   trips: TripRecord[];
   alertLog: AlertDispatchRecord[];
+  scenarioAnchoredAt: string;
   lastPolledAt: string;
 }
 
@@ -56,16 +57,78 @@ declare global {
   var __foglineMemoryStore: MemoryStoreState | undefined;
 }
 
+const SCENARIO_ANCHOR_ID = "config#scenario-anchor";
+
 function getMemoryStore(): MemoryStoreState {
   if (!globalThis.__foglineMemoryStore) {
-    const seeded = createSeedState();
+    const anchorDate = new Date();
+    const seeded = createSeedState(anchorDate);
     globalThis.__foglineMemoryStore = {
       trips: seeded.trips,
       alertLog: seeded.alertLog,
-      lastPolledAt: new Date().toISOString(),
+      scenarioAnchoredAt: anchorDate.toISOString(),
+      lastPolledAt: anchorDate.toISOString(),
     };
   }
   return globalThis.__foglineMemoryStore;
+}
+
+async function loadOrInitScenarioAnchor(params?: {
+  client?: DynamoDBDocumentClient | null;
+  tableName?: string | null;
+  fallbackNow?: Date;
+}): Promise<string> {
+  const mem = getMemoryStore();
+  const client = params?.client;
+  const tableName = params?.tableName;
+
+  if (client && tableName) {
+    try {
+      const res = await client.send(
+        new GetCommand({
+          TableName: tableName,
+          Key: { id: SCENARIO_ANCHOR_ID },
+        })
+      );
+      if (typeof res.Item?.anchoredAt === "string") {
+        mem.scenarioAnchoredAt = res.Item.anchoredAt;
+        return res.Item.anchoredAt;
+      }
+
+      const initialAnchor = mem.scenarioAnchoredAt || (params?.fallbackNow ?? new Date()).toISOString();
+      try {
+        await client.send(
+          new PutCommand({
+            TableName: tableName,
+            Item: {
+              id: SCENARIO_ANCHOR_ID,
+              itemType: "SCENARIO_CONFIG",
+              anchoredAt: initialAnchor,
+              updatedAt: initialAnchor,
+            },
+            ConditionExpression: "attribute_not_exists(id)",
+          })
+        );
+        mem.scenarioAnchoredAt = initialAnchor;
+        return initialAnchor;
+      } catch {
+        const retry = await client.send(
+          new GetCommand({
+            TableName: tableName,
+            Key: { id: SCENARIO_ANCHOR_ID },
+          })
+        );
+        if (typeof retry.Item?.anchoredAt === "string") {
+          mem.scenarioAnchoredAt = retry.Item.anchoredAt;
+          return retry.Item.anchoredAt;
+        }
+      }
+    } catch {
+      // Fall back to cached scenarioAnchoredAt if config lookup fails
+    }
+  }
+
+  return mem.scenarioAnchoredAt;
 }
 
 function readAmplifyCustomOutputs(): Record<string, unknown> | null {
@@ -244,13 +307,26 @@ function reanchorDemoTrips(
     let baselineDelayMin = trip.baselineDelayMin;
     let currentDelayMin = trip.currentDelayMin;
     let candidateFallbacks = trip.candidateFallbacks;
+    let timetableType = trip.timetableType;
+    let timetableLabel = trip.timetableLabel;
 
-    if (trip.id === "trip-bbs-hwh-ndls" && leg1.trainNumber === "12802") {
-      leg1 = {
-        ...leg1,
-        trainNumber: "12278",
-        trainName: "Puri–HWH Shatabdi Exp",
-      };
+    if (trip.id === "trip-bbs-hwh-ndls") {
+      if (leg1.trainNumber === "12802") {
+        leg1 = {
+          ...leg1,
+          trainNumber: "12278",
+          trainName: "Puri–HWH Shatabdi Exp",
+        };
+      }
+      timetableType = "ILLUSTRATIVE";
+      timetableLabel = "illustrative timetable";
+      candidateFallbacks = candidateFallbacks
+        .slice(0, 1)
+        .map((fb) => ({
+          ...fb,
+          timetableType: "ILLUSTRATIVE",
+          timetableLabel: "illustrative timetable",
+        }));
     } else if (trip.id === "trip-hwh-cnb-ndls") {
       if (leg1.trainNumber === "12313") {
         leg1 = {
@@ -266,24 +342,81 @@ function reanchorDemoTrips(
           trainName: "Kanpur–NDLS Shatabdi Exp",
         };
       }
-      // Keep baseline WATCH (+10m netMargin) under the authentic 75m (04:45 -> 06:00) CNB gap
+      timetableType = "VERIFIED_IRCTC";
+      timetableLabel = "Overnight 04:45 -> 06:00 Shatabdi";
       if (baselineDelayMin === 45) {
         baselineDelayMin = 30;
         if (currentDelayMin === 45) {
           currentDelayMin = 30;
         }
       }
+      candidateFallbacks = [
+        {
+          trainNumber: "12419",
+          trainName: "Gomti Express",
+          fromCode: "CNB",
+          toCode: "NDLS",
+          scheduledDep: sched.fallbacks[0].dep,
+          scheduledArr: sched.fallbacks[0].arr,
+          platform: "PF-04",
+          seatClassSummary: "CC / 2S Available (illustrative)",
+          timetableType: "VERIFIED_IRCTC",
+          timetableLabel: "CNB 07:36 -> NDLS 15:00",
+        },
+        {
+          trainNumber: "12561",
+          trainName: "Swatantrata Senani Exp",
+          fromCode: "CNB",
+          toCode: "NDLS",
+          scheduledDep: sched.fallbacks[1].dep,
+          scheduledArr: sched.fallbacks[1].arr,
+          platform: "PF-03",
+          seatClassSummary: "2A / 3A Available (illustrative)",
+          timetableType: "VERIFIED_IRCTC",
+          timetableLabel: "CNB 09:40 -> NDLS 15:40",
+        },
+        {
+          trainNumber: "12553",
+          trainName: "Vaishali SF Express",
+          fromCode: "CNB",
+          toCode: "NDLS",
+          scheduledDep: sched.fallbacks[2].dep,
+          scheduledArr: sched.fallbacks[2].arr,
+          platform: "PF-05",
+          seatClassSummary: "3A / SL Available (illustrative)",
+          timetableType: "VERIFIED_IRCTC",
+          timetableLabel: "CNB 23:55 -> NDLS 06:45",
+        },
+      ];
     } else if (trip.id === "trip-lko-mb-dec") {
-      candidateFallbacks = candidateFallbacks.map((fb, idx) =>
-        idx === 1 && fb.trainNumber === "12391"
-          ? {
-              ...fb,
-              trainNumber: "14311",
-              trainName: "Ala Hazrat Express",
-              seatClassSummary: "2A / 3A / SL Available (illustrative)",
-            }
-          : fb
-      );
+      timetableType = "ILLUSTRATIVE";
+      timetableLabel = "illustrative timetable";
+      candidateFallbacks = [
+        {
+          trainNumber: "15909",
+          trainName: "Avadh Assam Express",
+          fromCode: "MB",
+          toCode: "DEC",
+          scheduledDep: sched.fallbacks[0].dep,
+          scheduledArr: sched.fallbacks[0].arr,
+          platform: "PF-01",
+          seatClassSummary: "2A / 3A / SL Available (illustrative)",
+          timetableType: "ILLUSTRATIVE",
+          timetableLabel: "illustrative timetable",
+        },
+        {
+          trainNumber: "14311",
+          trainName: "Ala Hazrat Express",
+          fromCode: "MB",
+          toCode: "DEC",
+          scheduledDep: sched.fallbacks[1].dep,
+          scheduledArr: sched.fallbacks[1].arr,
+          platform: "PF-04",
+          seatClassSummary: "2A / 3A / SL Available (illustrative)",
+          timetableType: "VERIFIED_IRCTC",
+          timetableLabel: "MB 08:08 -> DEC 12:23",
+        },
+      ];
     }
 
     const updatedLeg1 = {
@@ -305,6 +438,8 @@ function reanchorDemoTrips(
 
     const refreshedBase = {
       ...trip,
+      timetableType,
+      timetableLabel,
       baselineDelayMin,
       currentDelayMin,
       leg1: updatedLeg1,
@@ -617,6 +752,12 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
   if (aws.tableName && hasCredentials) {
     try {
       const client = createDocClient(aws.region);
+      const anchorIso = await loadOrInitScenarioAnchor({
+        client,
+        tableName: aws.tableName,
+        fallbackNow: now,
+      });
+      const anchorDate = new Date(anchorIso);
       const scan = await client.send(
         new ScanCommand({
           TableName: aws.tableName,
@@ -628,8 +769,8 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
       );
 
       if (items.length === 0) {
-        // Seed initial 3 corridors into DynamoDB on first boot
-        const seeded = createSeedState(now);
+        // Seed initial 3 corridors into DynamoDB on first boot using the persisted anchor
+        const seeded = createSeedState(anchorDate);
         for (const item of seeded.trips) {
           await client.send(
             new PutCommand({ TableName: aws.tableName, Item: item })
@@ -639,7 +780,7 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
       }
 
       const normalizedTrips = await enrichTripsWithLiveWeather(
-        reanchorDemoTrips(items, now)
+        reanchorDemoTrips(items, anchorDate)
       );
       const publicTrips = sortTripsByPriority(
         normalizedTrips.map(sanitizeTripForPublic)
@@ -656,6 +797,7 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
         count: publicTrips.length,
         trips: publicTrips,
         alertLog,
+        scenarioAnchoredAt: anchorIso,
         lastPolledAt: nowIso,
         serviceHealth: {
           storage: true,
@@ -672,8 +814,9 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
     }
   }
 
+  const memAnchorIso = await loadOrInitScenarioAnchor({ fallbackNow: now });
   const normalizedMemTrips = await enrichTripsWithLiveWeather(
-    reanchorDemoTrips(mem.trips, now)
+    reanchorDemoTrips(mem.trips, new Date(memAnchorIso))
   );
   const publicMemTrips = sortTripsByPriority(
     normalizedMemTrips.map(sanitizeTripForPublic)
@@ -690,6 +833,7 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
     count: publicMemTrips.length,
     trips: publicMemTrips,
     alertLog: memAlertLog,
+    scenarioAnchoredAt: memAnchorIso,
     lastPolledAt: mem.lastPolledAt,
     serviceHealth: {
       storage: false,
@@ -965,7 +1109,12 @@ export async function simulateTripDelay(params: {
       }
 
       if (existingTrip) {
-        [existingTrip] = reanchorDemoTrips([existingTrip], now);
+        const anchorIso = await loadOrInitScenarioAnchor({
+          client,
+          tableName: aws.tableName,
+          fallbackNow: now,
+        });
+        [existingTrip] = reanchorDemoTrips([existingTrip], new Date(anchorIso));
 
         let lambdaInvoked = false;
         let lambdaStatusCode: number | undefined;
@@ -1172,7 +1321,8 @@ export async function simulateTripDelay(params: {
   if (!target) {
     throw new Error(`Trip not found: ${params.tripId}`);
   }
-  const [reanchoredTarget] = reanchorDemoTrips([target], now);
+  const memAnchorIso = await loadOrInitScenarioAnchor({ fallbackNow: now });
+  const [reanchoredTarget] = reanchorDemoTrips([target], new Date(memAnchorIso));
   const simStart = performance.now();
 
   const { updatedTrip, alertEntry } = applySimulationToTrip(
@@ -1357,6 +1507,11 @@ export async function pollAllViaEventBridge(): Promise<{
       );
 
       const client = createDocClient(aws.region);
+      const anchorIso = await loadOrInitScenarioAnchor({
+        client,
+        tableName: aws.tableName,
+        fallbackNow: now,
+      });
       const scan = await client.send(
         new ScanCommand({
           TableName: aws.tableName,
@@ -1367,7 +1522,7 @@ export async function pollAllViaEventBridge(): Promise<{
         filterTripRecords(
           (scan.Items ?? []) as Array<Record<string, unknown>>
         ),
-        now
+        new Date(anchorIso)
       );
       const updatedItems: TripRecord[] = [];
       let dedupeMethodSummary: string | undefined;
@@ -1457,6 +1612,7 @@ export async function pollAllViaEventBridge(): Promise<{
           count: publicLiveTrips.length,
           trips: publicLiveTrips,
           alertLog: reconciledLiveLog,
+          scenarioAnchoredAt: anchorIso,
           lastPolledAt: nowIso,
           serviceHealth: {
             storage: true,
@@ -1477,9 +1633,10 @@ export async function pollAllViaEventBridge(): Promise<{
     }
   }
 
+  const memAnchorIso = await loadOrInitScenarioAnchor({ fallbackNow: now });
   const pollStart = performance.now();
   const updatedTrips: TripRecord[] = [];
-  for (const trip of reanchorDemoTrips(mem.trips, now)) {
+  for (const trip of reanchorDemoTrips(mem.trips, new Date(memAnchorIso))) {
     const { updated, suppressedAlert } = applyPollAudit(
       trip,
       "SIMULATION SNS"
@@ -1509,6 +1666,7 @@ export async function pollAllViaEventBridge(): Promise<{
       count: publicSimTrips.length,
       trips: publicSimTrips,
       alertLog: reconciledSimLog,
+      scenarioAnchoredAt: memAnchorIso,
       lastPolledAt: nowIso,
       serviceHealth: {
         storage: false,
@@ -1673,6 +1831,11 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
   if (aws.tableName && hasUsableAwsCredentials()) {
     try {
       const client = createDocClient(aws.region);
+      const anchorIso = await loadOrInitScenarioAnchor({
+        client,
+        tableName: aws.tableName,
+        fallbackNow: now,
+      });
       const scan = await client.send(
         new ScanCommand({
           TableName: aws.tableName,
@@ -1683,7 +1846,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
         filterTripRecords(
           (scan.Items ?? []) as Array<Record<string, unknown>>
         ),
-        now
+        new Date(anchorIso)
       );
       const target = findMatch(items);
       if (!target) {
@@ -1884,7 +2047,8 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
     }
   }
 
-  const target = findMatch(reanchorDemoTrips(mem.trips, now));
+  const memAnchorIso = await loadOrInitScenarioAnchor({ fallbackNow: now });
+  const target = findMatch(reanchorDemoTrips(mem.trips, new Date(memAnchorIso)));
   if (!target) {
     throw new Error(
       `No monitored corridor matched train ${normalizedTrain} at ${normalizedStation}.`
@@ -1964,5 +2128,64 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
         deduplicationReason: alertEntry?.reason,
       },
     }),
+  };
+}
+
+export async function reanchorScenarioClock(
+  referenceNow: Date = new Date()
+): Promise<{
+  snapshot: StoreSnapshot;
+  scenarioAnchoredAt: string;
+}> {
+  const aws = resolveAwsConfig();
+  const mem = getMemoryStore();
+  const anchorIso = referenceNow.toISOString();
+  mem.scenarioAnchoredAt = anchorIso;
+  mem.trips = reanchorDemoTrips(mem.trips, referenceNow);
+
+  if (aws.tableName && hasUsableAwsCredentials()) {
+    try {
+      const client = createDocClient(aws.region);
+      await client.send(
+        new PutCommand({
+          TableName: aws.tableName,
+          Item: {
+            id: SCENARIO_ANCHOR_ID,
+            itemType: "SCENARIO_CONFIG",
+            anchoredAt: anchorIso,
+            updatedAt: anchorIso,
+          },
+        })
+      );
+      const scan = await client.send(
+        new ScanCommand({
+          TableName: aws.tableName,
+          FilterExpression: "attribute_not_exists(itemType)",
+        })
+      );
+      const existing = filterTripRecords(
+        (scan.Items ?? []) as Array<Record<string, unknown>>
+      );
+      const anchored = reanchorDemoTrips(existing, referenceNow);
+      for (const trip of anchored) {
+        await client.send(
+          new PutCommand({
+            TableName: aws.tableName,
+            Item: stripTransientFields(trip),
+          })
+        );
+      }
+    } catch (error) {
+      console.warn(
+        "[fogline/store] AWS reanchorScenarioClock fell back to memory:",
+        error instanceof Error ? error.message : String(error)
+      );
+    }
+  }
+
+  const snapshot = await getStoreSnapshot();
+  return {
+    snapshot,
+    scenarioAnchoredAt: anchorIso,
   };
 }

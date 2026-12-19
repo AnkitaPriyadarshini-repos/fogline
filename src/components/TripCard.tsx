@@ -227,6 +227,19 @@ export function TripCard({
                     }`}
               </span>
 
+              {/* Timetable Provenance Pill (Real IRCTC vs Illustrative Timetable) */}
+              {trip.timetableLabel && (
+                <span
+                  className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                    trip.timetableType === "ILLUSTRATIVE"
+                      ? "border-amber-200 bg-amber-50/70 text-amber-800"
+                      : "border-slate-200 bg-white text-slate-700"
+                  }`}
+                >
+                  {trip.timetableLabel}
+                </span>
+              )}
+
               {/* Per-Corridor Freshness Badge */}
               <span
                 title={`Last evaluated at ${trip.lastEvaluatedAt ?? trip.updatedAt}`}

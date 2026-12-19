@@ -4,10 +4,12 @@ import {
   resetMemorySnsCapForTests,
 } from "../dedupe-lock";
 import { formatIstTime } from "../format";
+import { buildFallbackIcs } from "../ics-export";
 import { formatIstShort } from "../risk-engine";
 import {
   getStoreSnapshot,
   pollAllViaEventBridge,
+  reanchorScenarioClock,
   simulateTripDelay,
 } from "../store";
 
@@ -139,5 +141,41 @@ describe("store durability: audit-trail eviction, reset semantics, and publish c
     expect(alert.bodyPreview).toContain(
       `Recommended Fallback: ${fallback.trainNumber} ${fallback.trainName} (Dep ${fbDepUi}`
     );
+    expect(alert.bodyPreview).toContain("illustrative timetable");
+
+    // Confirm .ics DTSTART matches fallback scheduledDep UTC ISO identically
+    const ics = buildFallbackIcs({
+      corridorLabel: bbs.corridorLabel,
+      leg1TrainNumber: bbs.leg1.trainNumber,
+      currentDelayMin: bbs.currentDelayMin,
+      stationTransferMin: bbs.stationTransferMin,
+      fallback,
+    });
+    const expectedDtStart = new Date(fallback.scheduledDep)
+      .toISOString()
+      .replace(/[-:]/g, "")
+      .replace(/\.\d{3}Z$/, "Z");
+    expect(ics).toContain(`DTSTART:${expectedDtStart}`);
+    expect(ics).toContain("illustrative timetable");
+  });
+
+  it("reloading snapshot twice does not shift persisted scenarioAnchoredAt or trip times until re-anchored", async () => {
+    const snap1 = await getStoreSnapshot();
+    const anchor1 = snap1.scenarioAnchoredAt;
+    const cnbLeg2Dep1 = snap1.trips.find((t) => t.id === "trip-hwh-cnb-ndls")?.leg2.scheduledDep;
+
+    // Simulate page reload + poll without owner re-anchor
+    await pollAllViaEventBridge();
+    const snap2 = await getStoreSnapshot();
+    expect(snap2.scenarioAnchoredAt).toBe(anchor1);
+    expect(
+      snap2.trips.find((t) => t.id === "trip-hwh-cnb-ndls")?.leg2.scheduledDep
+    ).toBe(cnbLeg2Dep1);
+
+    // Owner explicit re-anchor updates scenarioAnchoredAt cleanly
+    const later = new Date(Date.parse(anchor1) + 25 * 3600_000);
+    const reanchored = await reanchorScenarioClock(later);
+    expect(reanchored.scenarioAnchoredAt).toBe(later.toISOString());
+    expect(reanchored.snapshot.scenarioAnchoredAt).toBe(later.toISOString());
   });
 });
