@@ -222,14 +222,25 @@ export const handler = async (event: LambdaInput) => {
   const topicArn = process.env.FOGLINE_SNS_TOPIC_ARN;
 
   if (isDirectSimulate(event)) {
+    const simNowMs = Date.now();
     const existing = await ddbClient.send(
       new GetCommand({
         TableName: tableName,
         Key: { id: event.tripId },
       })
     );
+    const partialTrips = existing.Item ? [existing.Item as TripRecord] : [];
+    const maxTripStalenessSeconds = computeMaxTripStalenessSeconds(
+      partialTrips,
+      simNowMs
+    );
+    console.log(
+      JSON.stringify(
+        buildMaxTripStalenessEmfLog(maxTripStalenessSeconds, simNowMs)
+      )
+    );
     if (!existing.Item) {
-      return { ok: false, error: `Trip ${event.tripId} not found` };
+      return { ok: false, error: `Trip ${event.tripId} not found`, maxTripStalenessSeconds };
     }
     const result = await processTrip(
       existing.Item as TripRecord,
@@ -238,7 +249,7 @@ export const handler = async (event: LambdaInput) => {
       event.deltaMin ?? 0,
       "Lambda"
     );
-    return { ok: true, results: [result] };
+    return { ok: true, maxTripStalenessSeconds, results: [result] };
   }
 
   // Default: EventBridge 5-minute scheduled evaluation across all monitored trips

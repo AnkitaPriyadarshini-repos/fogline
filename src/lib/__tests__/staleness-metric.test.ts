@@ -1,7 +1,12 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildMaxTripStalenessEmfLog,
   computeMaxTripStalenessSeconds,
+  STALENESS_METRIC_DIMENSION_NAME,
+  STALENESS_METRIC_DIMENSION_VALUE,
+  STALENESS_METRIC_DIMENSIONS_MAP,
   STALENESS_METRIC_NAME,
   STALENESS_METRIC_NAMESPACE,
 } from "../staleness-metric";
@@ -18,7 +23,7 @@ describe("staleness-metric: MaxTripStalenessSeconds & CloudWatch EMF", () => {
     expect(computeMaxTripStalenessSeconds([], nowMs)).toBe(0);
   });
 
-  it("formats a valid AWS CloudWatch EMF log payload for Fogline/Evaluator", () => {
+  it("builds EMF payload matching exported single-source-of-truth constants used by amplify/backend.ts", () => {
     const nowMs = 1_797_703_200_000;
     const emf = buildMaxTripStalenessEmfLog(720, nowMs) as {
       _aws: {
@@ -37,11 +42,28 @@ describe("staleness-metric: MaxTripStalenessSeconds & CloudWatch EMF", () => {
     expect(emf._aws.CloudWatchMetrics[0].Namespace).toBe(
       STALENESS_METRIC_NAMESPACE
     );
+    expect(emf._aws.CloudWatchMetrics[0].Dimensions).toEqual([
+      [STALENESS_METRIC_DIMENSION_NAME],
+    ]);
     expect(emf._aws.CloudWatchMetrics[0].Metrics[0]).toEqual({
       Name: STALENESS_METRIC_NAME,
       Unit: "Seconds",
     });
-    expect(emf.Service).toBe("risk-evaluator");
-    expect(emf.MaxTripStalenessSeconds).toBe(720);
+    expect(emf[STALENESS_METRIC_DIMENSION_NAME]).toBe(
+      STALENESS_METRIC_DIMENSION_VALUE
+    );
+    expect(STALENESS_METRIC_DIMENSIONS_MAP).toEqual({
+      [STALENESS_METRIC_DIMENSION_NAME]: STALENESS_METRIC_DIMENSION_VALUE,
+    });
+    expect(emf[STALENESS_METRIC_NAME]).toBe(720);
+
+    // Single-source-of-truth check: amplify/backend.ts imports and wires the exact same constants
+    const backendSource = fs.readFileSync(
+      path.resolve(process.cwd(), "amplify/backend.ts"),
+      "utf8"
+    );
+    expect(backendSource).toContain("STALENESS_METRIC_NAMESPACE");
+    expect(backendSource).toContain("STALENESS_METRIC_NAME");
+    expect(backendSource).toContain("STALENESS_METRIC_DIMENSIONS_MAP");
   });
 });

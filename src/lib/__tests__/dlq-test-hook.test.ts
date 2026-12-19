@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { sendMock } = vi.hoisted(() => ({
-  sendMock: vi.fn(async () => ({ Items: [] })),
+  sendMock: vi.fn(async (): Promise<Record<string, unknown>> => ({ Items: [] })),
 }));
 
 vi.mock("@aws-sdk/lib-dynamodb", () => ({
@@ -26,6 +26,13 @@ vi.mock("@aws-sdk/client-sns", () => ({
 }));
 
 import { handler } from "../../../amplify/functions/risk-evaluator/handler";
+import { createSeedState } from "../sample-routes";
+import {
+  STALENESS_METRIC_DIMENSION_NAME,
+  STALENESS_METRIC_DIMENSION_VALUE,
+  STALENESS_METRIC_NAME,
+  STALENESS_METRIC_NAMESPACE,
+} from "../staleness-metric";
 
 describe("risk-evaluator: ENABLE_DLQ_TEST safety gate", () => {
   const prevFlag = process.env.ENABLE_DLQ_TEST;
@@ -69,5 +76,56 @@ describe("risk-evaluator: ENABLE_DLQ_TEST safety gate", () => {
       detail: {},
     });
     expect(result).toMatchObject({ ok: true, evaluatedCount: 0 });
+  });
+
+  it("publishes MaxTripStalenessSeconds EMF metric on no-op EventBridge runs and partial single-trip runs", async () => {
+    const seededTrip = createSeedState(new Date("2026-12-20T03:00:00.000Z")).trips[0];
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      // 1. EventBridge poll where no trip changes state
+      sendMock.mockResolvedValueOnce({ Items: [seededTrip] });
+      await handler({
+        version: "0",
+        id: "evt-noop",
+        "detail-type": "Scheduled Event",
+        source: "aws.events",
+        account: "000000000000",
+        time: "2026-12-20T03:00:00Z",
+        region: "ap-southeast-2",
+        resources: [],
+        detail: {},
+      });
+
+      // 2. Direct partial run (single-trip simulate with deltaMin = 0)
+      sendMock.mockResolvedValueOnce({ Item: seededTrip });
+      await handler({
+        mode: "SIMULATE",
+        tripId: seededTrip.id,
+        deltaMin: 0,
+      });
+
+      const emfLogs = logSpy.mock.calls
+        .map((c) => c[0])
+        .filter((arg): arg is string => typeof arg === "string" && arg.includes(STALENESS_METRIC_NAME))
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+      expect(emfLogs.length).toBe(2);
+      for (const emf of emfLogs) {
+        const meta = emf._aws as {
+          CloudWatchMetrics: Array<{
+            Namespace: string;
+            Dimensions: string[][];
+            Metrics: Array<{ Name: string; Unit: string }>;
+          }>;
+        };
+        expect(meta.CloudWatchMetrics[0].Namespace).toBe(STALENESS_METRIC_NAMESPACE);
+        expect(meta.CloudWatchMetrics[0].Dimensions).toEqual([[STALENESS_METRIC_DIMENSION_NAME]]);
+        expect(meta.CloudWatchMetrics[0].Metrics[0].Name).toBe(STALENESS_METRIC_NAME);
+        expect(emf[STALENESS_METRIC_DIMENSION_NAME]).toBe(STALENESS_METRIC_DIMENSION_VALUE);
+        expect(typeof emf[STALENESS_METRIC_NAME]).toBe("number");
+      }
+    } finally {
+      logSpy.mockRestore();
+    }
   });
 });

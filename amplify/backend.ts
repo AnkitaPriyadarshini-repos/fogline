@@ -9,6 +9,11 @@ import * as destinations from "aws-cdk-lib/aws-lambda-destinations";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import * as sqs from "aws-cdk-lib/aws-sqs";
+import {
+  STALENESS_METRIC_DIMENSIONS_MAP,
+  STALENESS_METRIC_NAME,
+  STALENESS_METRIC_NAMESPACE,
+} from "../src/lib/staleness-metric";
 import { riskEvaluator } from "./functions/risk-evaluator/resource";
 
 const backend = defineBackend({
@@ -86,9 +91,9 @@ if (opsEmail) {
 const opsAlarmAction = new cloudwatch_actions.SnsAction(opsAlertsTopic);
 
 const maxTripStalenessMetric = new cloudwatch.Metric({
-  namespace: "Fogline/Evaluator",
-  metricName: "MaxTripStalenessSeconds",
-  dimensionsMap: { Service: "risk-evaluator" },
+  namespace: STALENESS_METRIC_NAMESPACE,
+  metricName: STALENESS_METRIC_NAME,
+  dimensionsMap: STALENESS_METRIC_DIMENSIONS_MAP,
   period: Duration.minutes(5),
   statistic: "Maximum",
 });

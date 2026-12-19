@@ -2,6 +2,11 @@ import type { TripRecord } from "./types";
 
 export const STALENESS_METRIC_NAMESPACE = "Fogline/Evaluator";
 export const STALENESS_METRIC_NAME = "MaxTripStalenessSeconds";
+export const STALENESS_METRIC_DIMENSION_NAME = "Service";
+export const STALENESS_METRIC_DIMENSION_VALUE = "risk-evaluator";
+export const STALENESS_METRIC_DIMENSIONS_MAP: Record<string, string> = {
+  [STALENESS_METRIC_DIMENSION_NAME]: STALENESS_METRIC_DIMENSION_VALUE,
+};
 
 /**
  * Computes max staleness in seconds (now - updatedAt) across all trips.
@@ -29,7 +34,7 @@ export function computeMaxTripStalenessSeconds(
 export function buildMaxTripStalenessEmfLog(
   maxTripStalenessSeconds: number,
   nowMs: number = Date.now(),
-  serviceName = "risk-evaluator"
+  serviceName: string = STALENESS_METRIC_DIMENSION_VALUE
 ): Record<string, unknown> {
   return {
     _aws: {
@@ -37,7 +42,7 @@ export function buildMaxTripStalenessEmfLog(
       CloudWatchMetrics: [
         {
           Namespace: STALENESS_METRIC_NAMESPACE,
-          Dimensions: [["Service"]],
+          Dimensions: [[STALENESS_METRIC_DIMENSION_NAME]],
           Metrics: [
             {
               Name: STALENESS_METRIC_NAME,
@@ -47,7 +52,7 @@ export function buildMaxTripStalenessEmfLog(
         },
       ],
     },
-    Service: serviceName,
+    [STALENESS_METRIC_DIMENSION_NAME]: serviceName,
     [STALENESS_METRIC_NAME]: maxTripStalenessSeconds,
   };
 }
