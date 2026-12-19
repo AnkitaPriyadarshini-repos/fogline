@@ -134,7 +134,7 @@ export function AlertDispatchDrawer({
               </div>
 
               <div className="font-mono text-[10px] text-slate-600">
-                FAIL-SAFE RULE: Live AWS SNS publishes to <span className="font-semibold text-[#0F172A]">fogline-alerts</span> only on MISS_LIKELY transition or ≥30m worsening.
+                FAIL-SAFE RULE: Live AWS SNS publishes to <span className="font-semibold text-[#0F172A]">fogline-alerts</span> only on MISS_LIKELY transition or ≥30m worsening (global demo publish cap: <span className="font-semibold text-[#0F172A]">10 alerts/hr</span>; UI surfaces &ldquo;Demo publish cap reached&rdquo; when hit).
               </div>
             </div>
 

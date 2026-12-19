@@ -20,9 +20,15 @@ interface DirectSimulateEvent {
   deltaMin?: number;
 }
 
+interface ForceDlqTestEvent {
+  forceDlqTest: true;
+  reason?: string;
+}
+
 type LambdaInput =
   | EventBridgeEvent<"Scheduled Event", Record<string, unknown>>
-  | DirectSimulateEvent;
+  | DirectSimulateEvent
+  | ForceDlqTestEvent;
 
 const region = process.env.AWS_REGION || "ap-southeast-2";
 const ddbClient = DynamoDBDocumentClient.from(new DynamoDBClient({ region }), {
@@ -138,6 +144,17 @@ async function processTrip(
 }
 
 export const handler = async (event: LambdaInput) => {
+  if (
+    typeof event === "object" &&
+    event !== null &&
+    "forceDlqTest" in event &&
+    event.forceDlqTest === true
+  ) {
+    throw new Error(
+      event.reason || "Intentional async failure to verify Lambda -> SQS DLQ"
+    );
+  }
+
   const tableName = process.env.FOGLINE_TRIPS_TABLE || "FoglineTrips";
   const topicArn = process.env.FOGLINE_SNS_TOPIC_ARN;
 

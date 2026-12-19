@@ -8,19 +8,10 @@ import type { AlertDispatchRecord, TripRecord } from "./types";
 
 const IST_OFFSET_MS = 330 * 60_000;
 const MIN_MS = 60_000;
-const ANCHOR_WINDOW_MS = 30 * MIN_MS;
+const DAY_MS = 24 * 60 * MIN_MS;
 
-/**
- * Format an ISO-8601 +05:30 timestamp relative to `referenceNow + offsetMinutes`
- * (snapped to server-side 30-min intervals) so UI, API, and SNS emails match identically.
- */
-export function buildRelativeOffsetIstIso(
-  offsetMinutes: number,
-  referenceNow: Date = new Date()
-): string {
-  const anchorMs =
-    Math.floor(referenceNow.getTime() / ANCHOR_WINDOW_MS) * ANCHOR_WINDOW_MS;
-  const shifted = new Date(anchorMs + offsetMinutes * MIN_MS + IST_OFFSET_MS);
+function formatIstIsoFromUtcMs(utcMs: number): string {
+  const shifted = new Date(utcMs + IST_OFFSET_MS);
   const pad = (n: number) => String(n).padStart(2, "0");
   const year = shifted.getUTCFullYear();
   const month = pad(shifted.getUTCMonth() + 1);
@@ -28,6 +19,46 @@ export function buildRelativeOffsetIstIso(
   const hour = pad(shifted.getUTCHours());
   const minute = pad(shifted.getUTCMinutes());
   return `${year}-${month}-${day}T${hour}:${minute}:00+05:30`;
+}
+
+/**
+ * Anchor a corridor on fixed real IST clock times (the earliest upcoming daily
+ * departure cycle where leg2ScheduledDep > referenceNow) so schedules never
+ * slide unpredictably and morning trains always stay in the morning.
+ */
+function buildFixedCycleIstIso(
+  leg2HourIst: number,
+  leg2MinuteIst: number,
+  offsetFromLeg2DepMin: number,
+  referenceNow: Date = new Date()
+): string {
+  const refIst = new Date(referenceNow.getTime() + IST_OFFSET_MS);
+  let leg2UtcMs =
+    Date.UTC(
+      refIst.getUTCFullYear(),
+      refIst.getUTCMonth(),
+      refIst.getUTCDate(),
+      leg2HourIst,
+      leg2MinuteIst,
+      0
+    ) - IST_OFFSET_MS;
+
+  if (leg2UtcMs <= referenceNow.getTime()) {
+    leg2UtcMs += DAY_MS;
+  }
+
+  return formatIstIsoFromUtcMs(leg2UtcMs + offsetFromLeg2DepMin * MIN_MS);
+}
+
+/**
+ * Format an ISO-8601 +05:30 timestamp relative to `referenceNow + offsetMinutes`
+ * (retained for compatibility with custom helper callers).
+ */
+export function buildRelativeOffsetIstIso(
+  offsetMinutes: number,
+  referenceNow: Date = new Date()
+): string {
+  return formatIstIsoFromUtcMs(referenceNow.getTime() + offsetMinutes * MIN_MS);
 }
 
 export function getSeedScheduleMap(
@@ -44,62 +75,68 @@ export function getSeedScheduleMap(
 > {
   return {
     "trip-bbs-hwh-ndls": {
-      leg1Dep: buildRelativeOffsetIstIso(-325, referenceNow),
-      leg1Arr: buildRelativeOffsetIstIso(90, referenceNow),
-      leg2Dep: buildRelativeOffsetIstIso(165, referenceNow),
-      leg2Arr: buildRelativeOffsetIstIso(1200, referenceNow),
+      // 12278 scenario 08:40 -> 15:35 connecting to real 12301 Howrah Rajdhani 16:50 -> 10:05 (+1)
+      leg1Dep: buildFixedCycleIstIso(16, 50, -490, referenceNow),
+      leg1Arr: buildFixedCycleIstIso(16, 50, -75, referenceNow),
+      leg2Dep: buildFixedCycleIstIso(16, 50, 0, referenceNow),
+      leg2Arr: buildFixedCycleIstIso(16, 50, 1035, referenceNow),
       fallbacks: [
         {
-          dep: buildRelativeOffsetIstIso(220, referenceNow),
-          arr: buildRelativeOffsetIstIso(1280, referenceNow),
+          dep: buildFixedCycleIstIso(16, 50, 55, referenceNow),
+          arr: buildFixedCycleIstIso(16, 50, 1115, referenceNow),
         },
         {
-          dep: buildRelativeOffsetIstIso(330, referenceNow),
-          arr: buildRelativeOffsetIstIso(1650, referenceNow),
+          dep: buildFixedCycleIstIso(16, 50, 165, referenceNow),
+          arr: buildFixedCycleIstIso(16, 50, 1485, referenceNow),
         },
         {
-          dep: buildRelativeOffsetIstIso(470, referenceNow),
-          arr: buildRelativeOffsetIstIso(1850, referenceNow),
+          dep: buildFixedCycleIstIso(16, 50, 305, referenceNow),
+          arr: buildFixedCycleIstIso(16, 50, 1685, referenceNow),
         },
       ],
     },
     "trip-hwh-cnb-ndls": {
-      leg1Dep: buildRelativeOffsetIstIso(-560, referenceNow),
-      leg1Arr: buildRelativeOffsetIstIso(60, referenceNow),
-      leg2Dep: buildRelativeOffsetIstIso(155, referenceNow),
-      leg2Arr: buildRelativeOffsetIstIso(475, referenceNow),
+      // Verbatim real IRCTC overnight pairing: 12305 (HWH 14:05 -> CNB 04:45) -> 12033 (CNB 06:00 -> NDLS 11:20)
+      leg1Dep: buildFixedCycleIstIso(6, 0, -955, referenceNow),
+      leg1Arr: buildFixedCycleIstIso(6, 0, -75, referenceNow),
+      leg2Dep: buildFixedCycleIstIso(6, 0, 0, referenceNow),
+      leg2Arr: buildFixedCycleIstIso(6, 0, 320, referenceNow),
       fallbacks: [
         {
-          dep: buildRelativeOffsetIstIso(240, referenceNow),
-          arr: buildRelativeOffsetIstIso(675, referenceNow),
+          // Real 12419 Gomti Express: CNB 07:36 -> NDLS 15:00
+          dep: buildFixedCycleIstIso(6, 0, 96, referenceNow),
+          arr: buildFixedCycleIstIso(6, 0, 540, referenceNow),
         },
         {
-          dep: buildRelativeOffsetIstIso(325, referenceNow),
-          arr: buildRelativeOffsetIstIso(750, referenceNow),
+          // Real 12553 Vaishali SF Exp: CNB 23:55 -> NDLS 06:45 (+1)
+          dep: buildFixedCycleIstIso(6, 0, 1075, referenceNow),
+          arr: buildFixedCycleIstIso(6, 0, 1485, referenceNow),
         },
         {
-          dep: buildRelativeOffsetIstIso(460, referenceNow),
-          arr: buildRelativeOffsetIstIso(900, referenceNow),
+          dep: buildFixedCycleIstIso(6, 0, 1230, referenceNow),
+          arr: buildFixedCycleIstIso(6, 0, 1650, referenceNow),
         },
       ],
     },
     "trip-lko-mb-dec": {
-      leg1Dep: buildRelativeOffsetIstIso(-280, referenceNow),
-      leg1Arr: buildRelativeOffsetIstIso(45, referenceNow),
-      leg2Dep: buildRelativeOffsetIstIso(100, referenceNow),
-      leg2Arr: buildRelativeOffsetIstIso(455, referenceNow),
+      // Real 12229 Lucknow Mail (LKO 22:00 -> MB 03:25) -> 15014 (04:20 replay window) -> fallbacks 15909 / real 14311 (08:08 -> 12:23)
+      leg1Dep: buildFixedCycleIstIso(4, 20, -380, referenceNow),
+      leg1Arr: buildFixedCycleIstIso(4, 20, -55, referenceNow),
+      leg2Dep: buildFixedCycleIstIso(4, 20, 0, referenceNow),
+      leg2Arr: buildFixedCycleIstIso(4, 20, 265, referenceNow),
       fallbacks: [
         {
-          dep: buildRelativeOffsetIstIso(175, referenceNow),
-          arr: buildRelativeOffsetIstIso(520, referenceNow),
+          dep: buildFixedCycleIstIso(4, 20, 75, referenceNow),
+          arr: buildFixedCycleIstIso(4, 20, 420, referenceNow),
         },
         {
-          dep: buildRelativeOffsetIstIso(275, referenceNow),
-          arr: buildRelativeOffsetIstIso(600, referenceNow),
+          // Real 14311 Ala Hazrat Express: MB 08:08 -> DEC 12:23
+          dep: buildFixedCycleIstIso(4, 20, 228, referenceNow),
+          arr: buildFixedCycleIstIso(4, 20, 483, referenceNow),
         },
         {
-          dep: buildRelativeOffsetIstIso(360, referenceNow),
-          arr: buildRelativeOffsetIstIso(690, referenceNow),
+          dep: buildFixedCycleIstIso(4, 20, 295, referenceNow),
+          arr: buildFixedCycleIstIso(4, 20, 625, referenceNow),
         },
       ],
     },
@@ -215,8 +252,8 @@ export function createSeedState(referenceNow: Date = new Date()): {
       },
       stationTransferMin: 20,
       personalBufferMin: 15,
-      baselineDelayMin: 45,
-      currentDelayMin: 45,
+      baselineDelayMin: 30,
+      currentDelayMin: 30,
       alertEmail: "(configured sandbox SNS recipient)",
       lastAlertAt: null,
       lastAlertDelayMin: null,
@@ -302,14 +339,14 @@ export function createSeedState(referenceNow: Date = new Date()): {
           seatClassSummary: "2A / 3A / SL Available (illustrative)",
         },
         {
-          trainNumber: "12391",
-          trainName: "Shramjeevi SF Express",
+          trainNumber: "14311",
+          trainName: "Ala Hazrat Express",
           fromCode: "MB",
           toCode: "DEC",
           scheduledDep: schedules["trip-lko-mb-dec"].fallbacks[1].dep,
           scheduledArr: schedules["trip-lko-mb-dec"].fallbacks[1].arr,
           platform: "PF-04",
-          seatClassSummary: "3A / SL Available (illustrative)",
+          seatClassSummary: "2A / 3A / SL Available (illustrative)",
         },
         {
           trainNumber: "14207",

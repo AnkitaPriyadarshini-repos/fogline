@@ -226,22 +226,25 @@ describe("risk-engine: fallback train picker", () => {
     expect(simulated.selectedFallback?.trainNumber).toBe("12273");
   });
 
-  it("anchors seeded demo dates relative to the provided reference date", () => {
-    const refDate = new Date("2027-01-14T01:00:00.000Z"); // 06:30 IST on 2027-01-14
+  it("anchors seeded demo dates to real fixed IST timetable cycles", () => {
+    const refDate = new Date("2027-01-13T21:30:00.000Z"); // 03:00 IST on 2027-01-14
     const { trips } = createSeedState(refDate);
     expect(trips[0].leg1.trainNumber).toBe("12278");
     expect(trips[0].leg1.scheduledDep.startsWith("2027-01-14")).toBe(true);
     expect(trips[1].leg1.trainNumber).toBe("12305");
-    expect(trips[1].leg1.scheduledDep.startsWith("2027-01-13")).toBe(true);
-    expect(trips[1].leg1.scheduledArr.startsWith("2027-01-14")).toBe(true);
+    expect(trips[1].leg1.scheduledDep).toBe("2027-01-13T14:05:00+05:30");
+    expect(trips[1].leg1.scheduledArr).toBe("2027-01-14T04:45:00+05:30");
+    expect(trips[1].leg2.trainNumber).toBe("12033");
+    expect(trips[1].leg2.scheduledDep).toBe("2027-01-14T06:00:00+05:30");
+    expect(trips[1].leg2.scheduledArr).toBe("2027-01-14T11:20:00+05:30");
     const rajdhaniDurationMin =
       (Date.parse(trips[1].leg1.scheduledArr) -
         Date.parse(trips[1].leg1.scheduledDep)) /
       60_000;
-    expect(rajdhaniDurationMin).toBeGreaterThanOrEqual(600);
-    expect(rajdhaniDurationMin).toBeLessThanOrEqual(640);
+    expect(rajdhaniDurationMin).toBe(880);
     expect(trips[2].leg1.trainNumber).toBe("12229");
-    expect(trips[2].leg1.scheduledArr.startsWith("2027-01-14")).toBe(true);
+    expect(trips[2].leg1.scheduledDep).toBe("2027-01-13T22:00:00+05:30");
+    expect(trips[2].leg1.scheduledArr).toBe("2027-01-14T03:25:00+05:30");
     for (const t of trips) {
       expect(Date.parse(t.leg2.scheduledDep)).toBeGreaterThan(refDate.getTime());
     }

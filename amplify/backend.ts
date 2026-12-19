@@ -5,6 +5,7 @@ import * as cloudwatch_actions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as events from "aws-cdk-lib/aws-events";
 import * as targets from "aws-cdk-lib/aws-events-targets";
+import * as destinations from "aws-cdk-lib/aws-lambda-destinations";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as sqs from "aws-cdk-lib/aws-sqs";
 import { riskEvaluator } from "./functions/risk-evaluator/resource";
@@ -64,6 +65,11 @@ fogPollRule.addTarget(
     retryAttempts: 2,
   })
 );
+
+backend.riskEvaluator.resources.lambda.configureAsyncInvoke({
+  onFailure: new destinations.SqsDestination(evaluatorDlq),
+  retryAttempts: 2,
+});
 
 // 5. Dedicated Ops SNS Topic & CloudWatch Alarms (separate from passenger fogline-alerts)
 const opsAlertsTopic = new sns.Topic(functionStack, "FoglineOpsAlertsTopic", {

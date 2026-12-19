@@ -241,6 +241,9 @@ function reanchorDemoTrips(
 
     let leg1 = trip.leg1;
     let leg2 = trip.leg2;
+    let baselineDelayMin = trip.baselineDelayMin;
+    let currentDelayMin = trip.currentDelayMin;
+    let candidateFallbacks = trip.candidateFallbacks;
 
     if (trip.id === "trip-bbs-hwh-ndls" && leg1.trainNumber === "12802") {
       leg1 = {
@@ -263,6 +266,24 @@ function reanchorDemoTrips(
           trainName: "Kanpur–NDLS Shatabdi Exp",
         };
       }
+      // Keep baseline WATCH (+10m netMargin) under the authentic 75m (04:45 -> 06:00) CNB gap
+      if (baselineDelayMin === 45) {
+        baselineDelayMin = 30;
+        if (currentDelayMin === 45) {
+          currentDelayMin = 30;
+        }
+      }
+    } else if (trip.id === "trip-lko-mb-dec") {
+      candidateFallbacks = candidateFallbacks.map((fb, idx) =>
+        idx === 1 && fb.trainNumber === "12391"
+          ? {
+              ...fb,
+              trainNumber: "14311",
+              trainName: "Ala Hazrat Express",
+              seatClassSummary: "2A / 3A / SL Available (illustrative)",
+            }
+          : fb
+      );
     }
 
     const updatedLeg1 = {
@@ -275,7 +296,7 @@ function reanchorDemoTrips(
       scheduledDep: sched.leg2Dep,
       scheduledArr: sched.leg2Arr,
     };
-    const updatedFallbacks = trip.candidateFallbacks.map((fb, idx) => {
+    const updatedFallbacks = candidateFallbacks.map((fb, idx) => {
       const fbSched = sched.fallbacks[idx];
       return fbSched
         ? { ...fb, scheduledDep: fbSched.dep, scheduledArr: fbSched.arr }
@@ -284,6 +305,8 @@ function reanchorDemoTrips(
 
     const refreshedBase = {
       ...trip,
+      baselineDelayMin,
+      currentDelayMin,
       leg1: updatedLeg1,
       leg2: updatedLeg2,
       candidateFallbacks: updatedFallbacks,
@@ -291,7 +314,7 @@ function reanchorDemoTrips(
 
     return {
       ...refreshedBase,
-      evaluation: evaluateTripRisk(refreshedBase, trip.currentDelayMin),
+      evaluation: evaluateTripRisk(refreshedBase, currentDelayMin),
     };
   });
 }
@@ -302,7 +325,7 @@ function filterTripRecords(items: Array<Record<string, unknown>>): TripRecord[] 
       Boolean(item) &&
       typeof item.id === "string" &&
       !item.id.startsWith("dedupe#") &&
-      item.itemType !== "ALERT_LOCK"
+      !item.itemType
   ) as unknown as TripRecord[];
 }
 

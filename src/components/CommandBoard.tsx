@@ -218,7 +218,17 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
       });
 
       if (!response.ok) {
-        throw new Error(`Simulation failed (${response.status})`);
+        const errPayload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+          rateLimited?: boolean;
+        };
+        if (response.status === 429 || errPayload.rateLimited) {
+          throw new Error(
+            errPayload.error ||
+              "Demo publish cap / rate limit reached (max 8 actions/min & 10 SNS alerts/hr). Retry shortly."
+          );
+        }
+        throw new Error(errPayload.error || `Simulation failed (${response.status})`);
       }
 
       const data = (await response.json()) as {
@@ -233,17 +243,24 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
         setLastTrace(data.executionTrace);
       }
       if (data.alertEntry) {
+        const isCapReached =
+          data.alertEntry.reason.includes("CAP_EXCEEDED") ||
+          data.alertEntry.reason.includes("hourly SNS publish cap");
         const msgIdNote = data.alertEntry.snsMessageId
           ? ` · MessageId ${data.alertEntry.snsMessageId}`
           : "";
         setToast({
           id: data.alertEntry.id,
           kind: "ALERT",
-          title: data.alertEntry.suppressed
-            ? "SNS DEDUPLICATED — cooldown active"
-            : `${data.alertEntry.transport} SENT${msgIdNote}`,
+          title: isCapReached
+            ? "DEMO PUBLISH CAP REACHED (10/HR)"
+            : data.alertEntry.suppressed
+              ? "SNS DEDUPLICATED — cooldown active"
+              : `${data.alertEntry.transport} SENT${msgIdNote}`,
           subtitle: `${data.alertEntry.corridorLabel} · ${data.alertEntry.recipientEmail}`,
-          detail: data.alertEntry.reason,
+          detail: isCapReached
+            ? "Global demo publish cap (10 SNS alerts/hr) reached to protect subscriber inbox; risk state & fallback still updated."
+            : data.alertEntry.reason,
           alertEntry: data.alertEntry,
         });
       } else if (targetTrip) {
@@ -280,7 +297,17 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
         body: "{}",
       });
       if (!response.ok) {
-        throw new Error(`EventBridge poll failed (${response.status})`);
+        const errPayload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+          rateLimited?: boolean;
+        };
+        if (response.status === 429 || errPayload.rateLimited) {
+          throw new Error(
+            errPayload.error ||
+              "Demo publish cap / rate limit reached (max 8 actions/min & 10 SNS alerts/hr). Retry shortly."
+          );
+        }
+        throw new Error(errPayload.error || `EventBridge poll failed (${response.status})`);
       }
       const data = (await response.json()) as {
         snapshot: StoreSnapshot;
@@ -389,14 +416,21 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
       setLastTrace(data.executionTrace);
     }
     if (data.alertEntry) {
+      const isCapReached =
+        data.alertEntry.reason.includes("CAP_EXCEEDED") ||
+        data.alertEntry.reason.includes("hourly SNS publish cap");
       setToast({
         id: data.alertEntry.id,
         kind: "ALERT",
-        title: data.alertEntry.suppressed
-          ? `${data.source ?? "WEBHOOK"} · SNS DEDUPLICATED`
-          : `${data.source ?? "WEBHOOK"} → ${data.alertEntry.transport} DISPATCHED`,
+        title: isCapReached
+          ? "DEMO PUBLISH CAP REACHED (10/HR)"
+          : data.alertEntry.suppressed
+            ? `${data.source ?? "WEBHOOK"} · SNS DEDUPLICATED`
+            : `${data.source ?? "WEBHOOK"} → ${data.alertEntry.transport} DISPATCHED`,
         subtitle: `${data.alertEntry.corridorLabel} · ${data.alertEntry.recipientEmail}`,
-        detail: data.alertEntry.reason,
+        detail: isCapReached
+          ? "Global demo publish cap (10 SNS alerts/hr) reached; risk evaluation still persisted."
+          : data.alertEntry.reason,
         alertEntry: data.alertEntry,
       });
     } else {
@@ -796,11 +830,14 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
                 <div className="min-w-0 truncate tabular-nums text-[10px]">
                   <div className="font-bold text-[#0F172A]">
                     SNS:{" "}
-                    {lastTrace.sns.dedupeMethod
-                      ? lastTrace.sns.dedupeMethod
-                      : lastTrace.sns.status === "DEDUPLICATED"
-                        ? "DEDUPLICATED — cooldown active"
-                        : lastTrace.sns.status}
+                    {lastTrace.sns.dedupeMethod?.includes("CAP_EXCEEDED") ||
+                    lastTrace.sns.deduplicationReason?.includes("CAP_EXCEEDED")
+                      ? "DEMO PUBLISH CAP REACHED (10/HR)"
+                      : lastTrace.sns.dedupeMethod
+                        ? lastTrace.sns.dedupeMethod
+                        : lastTrace.sns.status === "DEDUPLICATED"
+                          ? "DEDUPLICATED — cooldown active"
+                          : lastTrace.sns.status}
                   </div>
                   <div className="truncate text-slate-600">
                     {lastTrace.sns.messageId
@@ -967,8 +1004,9 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
               commercial plan or IMD/METAR feed).
             </span>
             <span className="font-medium text-slate-700">
-              Illustrative corridor scenarios inspired by North/East India rail
-              routes; train pairings and clock times are synthetic for replay.
+              HWH → CNB → NDLS anchors on real IRCTC times (12305 14:05→04:45,
+              12033 06:00→11:20); BBS &amp; LKO pair real trains with fixed daily
+              replay windows (global cap: 10 SNS alerts/hr).
             </span>
           </div>
         </footer>
