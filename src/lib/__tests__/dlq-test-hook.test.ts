@@ -11,6 +11,7 @@ vi.mock("@aws-sdk/lib-dynamodb", () => ({
   GetCommand: class {},
   PutCommand: class {},
   ScanCommand: class {},
+  UpdateCommand: class {},
 }));
 
 vi.mock("@aws-sdk/client-dynamodb", () => ({

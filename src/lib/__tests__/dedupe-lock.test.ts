@@ -141,4 +141,35 @@ describe("dedupe-lock: conditional DynamoDB PutCommand deduplication", () => {
     expect(statuses.slice(0, 8).every(Boolean)).toBe(true);
     expect(statuses.slice(8).every((v) => !v)).toBe(true);
   });
+
+  it("includes journey cycleId in DynamoDB lock id so consecutive daily cycles isolate cleanly", async () => {
+    const lockDay1 = getDedupeLockId("trip-lko-mb-dec", 65, "2026-12-20");
+    const lockDay2 = getDedupeLockId("trip-lko-mb-dec", 65, "2026-12-21");
+    expect(lockDay1).toBe("dedupe#trip-lko-mb-dec#2026-12-20#bucket-60");
+    expect(lockDay2).toBe("dedupe#trip-lko-mb-dec#2026-12-21#bucket-60");
+    expect(lockDay1).not.toBe(lockDay2);
+
+    let capturedItemId: unknown;
+    let capturedCycleId: unknown;
+    const mockClient: DynamoPutSender = {
+      async send(cmd: PutCommand) {
+        capturedItemId = cmd.input?.Item?.id;
+        capturedCycleId = cmd.input?.Item?.cycleId;
+        return {};
+      },
+    };
+    const res = await acquireDynamoDbDedupeLock({
+      client: mockClient,
+      tableName: "FoglineTrips",
+      tripId: "trip-lko-mb-dec",
+      cycleId: "2026-12-21",
+      currentDelayMin: 65,
+      dedupeKey: "trip-lko-mb-dec:2026-12-21:TRANSITION_MISS_LIKELY:d65",
+      nowIso: "2026-12-21T10:00:00.000Z",
+      nowSec: 1797847200,
+    });
+    expect(res.acquired).toBe(true);
+    expect(capturedItemId).toBe(lockDay2);
+    expect(capturedCycleId).toBe("2026-12-21");
+  });
 });

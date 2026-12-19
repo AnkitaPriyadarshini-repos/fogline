@@ -3,6 +3,7 @@ import {
   evaluateAlertDeduplication,
   evaluateTripRisk,
   FOG_MULTIPLIER_BY_LEVEL,
+  getJourneyCycleId,
 } from "./risk-engine";
 import type { AlertDispatchRecord, TripRecord } from "./types";
 
@@ -313,6 +314,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
       alertEmail: "(configured sandbox SNS recipient)",
       lastAlertAt: seedTimestamp,
       lastAlertDelayMin: 65,
+      lastAlertCycleId: getJourneyCycleId(schedules["trip-lko-mb-dec"].leg1Dep),
       alertCount: 1,
       candidateFallbacks: [
         {
@@ -381,6 +383,7 @@ export function createSeedState(referenceNow: Date = new Date()): {
         currentDelayMin: record.currentDelayMin,
         lastAlertDelayMin: null,
         lastAlertAt: null,
+        leg1ScheduledDep: record.leg1.scheduledDep,
       });
       const alertRecord = buildSnsAlertPayload({
         trip: record,

@@ -113,22 +113,33 @@ export function resetMemorySnsCapForTests(): void {
   globalThis.__foglineSnsHourlyCounts = new Map();
 }
 
-export function getDedupeLockId(tripId: string, delayMin: number): string {
+export function getDedupeLockId(
+  tripId: string,
+  delayMin: number,
+  cycleId?: string
+): string {
   const bucket = Math.floor(Math.max(0, delayMin) / 30) * 30;
-  return `dedupe#${tripId}#bucket-${bucket}`;
+  return cycleId
+    ? `dedupe#${tripId}#${cycleId}#bucket-${bucket}`
+    : `dedupe#${tripId}#bucket-${bucket}`;
 }
 
 export async function acquireDynamoDbDedupeLock(params: {
   client: DynamoPutSender;
   tableName: string;
   tripId: string;
+  cycleId?: string;
   currentDelayMin: number;
   dedupeKey: string;
   nowIso: string;
   nowSec?: number;
 }): Promise<{ acquired: boolean; lockStatus: string }> {
   const nowSec = params.nowSec ?? Math.floor(Date.now() / 1000);
-  const lockId = getDedupeLockId(params.tripId, params.currentDelayMin);
+  const lockId = getDedupeLockId(
+    params.tripId,
+    params.currentDelayMin,
+    params.cycleId
+  );
   try {
     await params.client.send(
       new PutCommand({
@@ -137,6 +148,7 @@ export async function acquireDynamoDbDedupeLock(params: {
           id: lockId,
           itemType: "ALERT_LOCK",
           tripId: params.tripId,
+          cycleId: params.cycleId,
           dedupeKey: params.dedupeKey,
           expiresAt: nowSec + 1800, // 30-min durable cooldown window
           updatedAt: params.nowIso,
@@ -172,11 +184,12 @@ export async function releaseDynamoDbDedupeLock(params: {
   client: DynamoPutSender;
   tableName: string;
   tripId: string;
+  cycleId?: string;
   delayMin: number | null;
   nowIso: string;
 }): Promise<void> {
   if (params.delayMin === null) return;
-  const lockId = getDedupeLockId(params.tripId, params.delayMin);
+  const lockId = getDedupeLockId(params.tripId, params.delayMin, params.cycleId);
   try {
     await params.client.send(
       new PutCommand({
@@ -185,6 +198,7 @@ export async function releaseDynamoDbDedupeLock(params: {
           id: lockId,
           itemType: "ALERT_LOCK",
           tripId: params.tripId,
+          cycleId: params.cycleId,
           expiresAt: 0,
           updatedAt: params.nowIso,
         },

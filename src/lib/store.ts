@@ -25,6 +25,7 @@ import {
   evaluateAlertDeduplication,
   evaluateTripRisk,
   FOG_MULTIPLIER_BY_LEVEL,
+  getJourneyCycleId,
 } from "./risk-engine";
 import { createSeedState, getSeedScheduleMap } from "./sample-routes";
 import type {
@@ -419,6 +420,14 @@ function reanchorDemoTrips(
       ];
     }
 
+    const prevCycleId = getJourneyCycleId(trip.leg1.scheduledDep);
+    const nextCycleId = getJourneyCycleId(sched.leg1Dep);
+    const recordedAlertCycleId =
+      trip.lastAlertCycleId ?? (trip.lastAlertAt ? prevCycleId : null);
+    const cycleChanged =
+      prevCycleId !== nextCycleId ||
+      (recordedAlertCycleId !== null && recordedAlertCycleId !== nextCycleId);
+
     const updatedLeg1 = {
       ...leg1,
       scheduledDep: sched.leg1Dep,
@@ -443,6 +452,9 @@ function reanchorDemoTrips(
       timetableBasis: "approximate",
       baselineDelayMin,
       currentDelayMin,
+      lastAlertAt: cycleChanged ? null : trip.lastAlertAt,
+      lastAlertDelayMin: cycleChanged ? null : trip.lastAlertDelayMin,
+      lastAlertCycleId: cycleChanged ? null : trip.lastAlertCycleId,
       leg1: updatedLeg1,
       leg2: updatedLeg2,
       candidateFallbacks: updatedFallbacks,
@@ -495,8 +507,14 @@ function hydrateAlertLogFromTrips(
   for (const trip of trips) {
     if (trip.alertCount <= 0) continue;
 
+    const tripCycleId = getJourneyCycleId(trip.leg1.scheduledDep);
     let durableForTrip = (trip.sentAlerts ?? [])
-      .map(sanitizeAlertForPublic)
+      .map((e) =>
+        sanitizeAlertForPublic({
+          ...e,
+          cycleId: e.cycleId ?? tripCycleId,
+        })
+      )
       .filter((e) => {
         if (e.suppressed) return false;
         if (transport === "AWS SNS") {
@@ -517,12 +535,12 @@ function hydrateAlertLogFromTrips(
         ? {
             shouldAlert: true,
             reason: `Published to Amazon SNS (${resolvedMessageId})`,
-            deduplicationKey: `${trip.id}:sns:${resolvedMessageId}:${i}`,
+            deduplicationKey: `${trip.id}:${tripCycleId}:sns:${resolvedMessageId}:${i}`,
           }
         : {
             shouldAlert: true,
             reason: "Transition into MISS_LIKELY (SNS alert delivered)",
-            deduplicationKey: `${trip.id}:sns:${i}`,
+            deduplicationKey: `${trip.id}:${tripCycleId}:sns:${i}`,
           };
       const built = buildSnsAlertPayload({
         trip,
@@ -533,6 +551,7 @@ function hydrateAlertLogFromTrips(
         nowIso: trip.lastAlertAt ?? trip.updatedAt,
       });
       built.id = `${built.id}-${i}`;
+      built.cycleId = tripCycleId;
       built.recipientEmail = SANDBOX_RECIPIENT_PLACEHOLDER;
       if (isSeededEvent) {
         built.isSeeded = true;
@@ -552,7 +571,7 @@ function hydrateAlertLogFromTrips(
 
   return reconciled
     .sort((a, b) => b.dispatchedAt.localeCompare(a.dispatchedAt))
-    .slice(0, 25);
+    .slice(0, 100);
 }
 
 export async function enforceRouteRateLimit(params: {
@@ -617,6 +636,7 @@ function applySimulationToTrip(
       currentDelayMin: nextDelayMin,
       lastAlertAt: null,
       lastAlertDelayMin: null,
+      lastAlertCycleId: null,
       evaluation,
       auditTrail: [resetAudit, ...trip.auditTrail].slice(0, 12),
       lastEvaluatedAt: nowIso,
@@ -625,6 +645,7 @@ function applySimulationToTrip(
     return { updatedTrip, alertEntry: null };
   }
 
+  const cycleId = getJourneyCycleId(trip.leg1.scheduledDep);
   const decision = evaluateAlertDeduplication({
     tripId: trip.id,
     previousStatus,
@@ -632,6 +653,9 @@ function applySimulationToTrip(
     currentDelayMin: nextDelayMin,
     lastAlertDelayMin: trip.lastAlertDelayMin,
     lastAlertAt: trip.lastAlertAt,
+    lastAlertCycleId: trip.lastAlertCycleId,
+    leg1ScheduledDep: trip.leg1.scheduledDep,
+    cycleId,
     previousProjectedLeg1Arr: trip.evaluation.projectedLeg1Arr,
     projectedLeg1Arr: evaluation.projectedLeg1Arr,
     nowIso,
@@ -686,6 +710,7 @@ function applySimulationToTrip(
     lastAlertDelayMin: decision.shouldAlert
       ? nextDelayMin
       : trip.lastAlertDelayMin,
+    lastAlertCycleId: decision.shouldAlert ? cycleId : trip.lastAlertCycleId,
     alertCount: decision.shouldAlert ? trip.alertCount + 1 : trip.alertCount,
     evaluation,
     auditTrail: [...newEvents, ...trip.auditTrail].slice(0, 12),
@@ -938,6 +963,7 @@ export async function createTrip(input: CreateTripInput): Promise<{
   let mode: BackendMode = "SIMULATION FALLBACK";
 
   if (evaluation.status === "MISS_LIKELY") {
+    const cycleId = getJourneyCycleId(trip.leg1.scheduledDep);
     const decision = evaluateAlertDeduplication({
       tripId: trip.id,
       previousStatus: "WATCH",
@@ -945,6 +971,8 @@ export async function createTrip(input: CreateTripInput): Promise<{
       currentDelayMin: initialDelayMin,
       lastAlertDelayMin: null,
       lastAlertAt: null,
+      leg1ScheduledDep: trip.leg1.scheduledDep,
+      cycleId,
       projectedLeg1Arr: evaluation.projectedLeg1Arr,
       nowIso,
     });
@@ -963,9 +991,10 @@ export async function createTrip(input: CreateTripInput): Promise<{
       ...trip,
       lastAlertAt: nowIso,
       lastAlertDelayMin: initialDelayMin,
+      lastAlertCycleId: cycleId,
       alertCount: 1,
     };
-    mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
+    mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 50);
   }
 
   let ddbWritten = false;
@@ -1194,6 +1223,7 @@ export async function simulateTripDelay(params: {
             client,
             tableName: aws.tableName,
             tripId: existingTrip.id,
+            cycleId: getJourneyCycleId(existingTrip.leg1.scheduledDep),
             delayMin: existingTrip.lastAlertDelayMin,
             nowIso,
           });
@@ -1204,6 +1234,7 @@ export async function simulateTripDelay(params: {
               client,
               tableName: aws.tableName,
               tripId: updatedTrip.id,
+              cycleId: getJourneyCycleId(updatedTrip.leg1.scheduledDep),
               currentDelayMin: updatedTrip.currentDelayMin,
               dedupeKey: alertEntry.deduplicationKey,
               nowIso,
@@ -1253,7 +1284,7 @@ export async function simulateTripDelay(params: {
                   updatedTrip.sentAlerts = [
                     sanitizeAlertForPublic(alertEntry),
                     ...(existingTrip.sentAlerts ?? []),
-                  ].slice(0, 25);
+                  ].slice(0, 50);
                   if (updatedTrip.auditTrail[0]?.source === "SNS") {
                     updatedTrip.auditTrail[0] = {
                       ...updatedTrip.auditTrail[0],
@@ -1382,6 +1413,7 @@ export async function simulateTripDelay(params: {
       updatedTrip.alertCount = reanchoredTarget.alertCount;
       updatedTrip.lastAlertAt = reanchoredTarget.lastAlertAt;
       updatedTrip.lastAlertDelayMin = reanchoredTarget.lastAlertDelayMin;
+      updatedTrip.lastAlertCycleId = reanchoredTarget.lastAlertCycleId;
       updatedTrip.sentAlerts = reanchoredTarget.sentAlerts;
       if (updatedTrip.auditTrail[0]?.source === "SNS") {
         updatedTrip.auditTrail[0] = {
@@ -1398,13 +1430,13 @@ export async function simulateTripDelay(params: {
       updatedTrip.sentAlerts = [
         sanitizeAlertForPublic(alertEntry),
         ...(reanchoredTarget.sentAlerts ?? []),
-      ].slice(0, 25);
+      ].slice(0, 50);
     }
   }
 
   mem.trips = mem.trips.map((t) => (t.id === updatedTrip.id ? updatedTrip : t));
   if (alertEntry && !alertEntry.suppressed) {
-    mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
+    mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 100);
   }
   mem.lastPolledAt = nowIso;
 
@@ -1464,7 +1496,12 @@ export async function pollAllViaEventBridge(): Promise<{
   function applyPollAudit(
     trip: TripRecord,
     transport: "AWS SNS" | "SIMULATION SNS"
-  ): { updated: TripRecord; suppressedAlert: AlertDispatchRecord | null } {
+  ): {
+    updated: TripRecord;
+    freshAlert: AlertDispatchRecord | null;
+    suppressedAlert: AlertDispatchRecord | null;
+  } {
+    const cycleId = getJourneyCycleId(trip.leg1.scheduledDep);
     const evaluation = evaluateTripRisk(trip, trip.currentDelayMin);
     const decision = evaluateAlertDeduplication({
       tripId: trip.id,
@@ -1473,6 +1510,9 @@ export async function pollAllViaEventBridge(): Promise<{
       currentDelayMin: trip.currentDelayMin,
       lastAlertDelayMin: trip.lastAlertDelayMin,
       lastAlertAt: trip.lastAlertAt,
+      lastAlertCycleId: trip.lastAlertCycleId,
+      leg1ScheduledDep: trip.leg1.scheduledDep,
+      cycleId,
       projectedLeg1Arr: evaluation.projectedLeg1Arr,
       nowIso,
     });
@@ -1488,8 +1528,26 @@ export async function pollAllViaEventBridge(): Promise<{
       },
     ];
 
+    let freshAlert: AlertDispatchRecord | null = null;
     let suppressedAlert: AlertDispatchRecord | null = null;
-    if (evaluation.status === "MISS_LIKELY" && !decision.shouldAlert) {
+    if (evaluation.status === "MISS_LIKELY" && decision.shouldAlert) {
+      freshAlert = buildSnsAlertPayload({
+        trip,
+        evaluation,
+        decision,
+        previousStatus: trip.evaluation.status,
+        transport,
+        nowIso,
+      });
+      events.unshift({
+        id: `evt-sns-poll-${trip.id}-${Date.now() + 1}`,
+        timestamp: nowIso,
+        source: "SNS",
+        action: "Published fogline-alerts",
+        detail: decision.reason,
+        status: "ALERT",
+      });
+    } else if (evaluation.status === "MISS_LIKELY" && !decision.shouldAlert) {
       suppressedAlert = buildSnsAlertPayload({
         trip,
         evaluation,
@@ -1516,11 +1574,14 @@ export async function pollAllViaEventBridge(): Promise<{
         lastEvaluatedAt: nowIso,
         updatedAt: nowIso,
       },
+      freshAlert,
       suppressedAlert,
     };
   }
 
   let suppressedCount = 0;
+  let publishedCount = 0;
+  let lastPollMessageId: string | undefined;
 
   if (aws.tableName && hasUsableAwsCredentials()) {
     try {
@@ -1573,12 +1634,96 @@ export async function pollAllViaEventBridge(): Promise<{
       let dedupeMethodSummary: string | undefined;
 
       for (const item of items) {
-        const { updated, suppressedAlert } = applyPollAudit(item, "AWS SNS");
-        if (suppressedAlert) {
+        const { updated, freshAlert, suppressedAlert } = applyPollAudit(
+          item,
+          "AWS SNS"
+        );
+        const cycleId = getJourneyCycleId(item.leg1.scheduledDep);
+
+        if (freshAlert) {
+          const lockRes = await acquireDynamoDbDedupeLock({
+            client,
+            tableName: aws.tableName,
+            tripId: item.id,
+            cycleId,
+            currentDelayMin: item.currentDelayMin,
+            dedupeKey: freshAlert.deduplicationKey,
+            nowIso,
+          });
+          freshAlert.dedupeMethod = lockRes.lockStatus;
+          dedupeMethodSummary = lockRes.lockStatus;
+
+          if (lockRes.acquired && aws.topicArn) {
+            const capRes = await acquireDynamoDbSnsPublishCap({
+              client,
+              tableName: aws.tableName,
+              nowIso,
+            });
+            if (!capRes.allowed) {
+              freshAlert.suppressed = true;
+              freshAlert.reason = capRes.capStatus;
+              freshAlert.dedupeMethod = capRes.capStatus;
+              dedupeMethodSummary = capRes.capStatus;
+              suppressedCount += 1;
+              if (updated.auditTrail[0]?.source === "SNS") {
+                updated.auditTrail[0] = {
+                  ...updated.auditTrail[0],
+                  action: "Alert Blocked by Hourly Cap",
+                  detail: capRes.capStatus,
+                  status: "SUPPRESSED",
+                };
+              }
+            } else {
+              const sns = new SNSClient({ region: aws.region });
+              const snsRes = await sns.send(
+                new PublishCommand({
+                  TopicArn: aws.topicArn,
+                  Subject: freshAlert.subject.slice(0, 100),
+                  Message: freshAlert.bodyPreview,
+                })
+              );
+              freshAlert.snsMessageId = snsRes.MessageId;
+              lastPollMessageId = snsRes.MessageId;
+              publishedCount += 1;
+              updated.lastAlertAt = nowIso;
+              updated.lastAlertDelayMin = updated.currentDelayMin;
+              updated.lastAlertCycleId = cycleId;
+              updated.alertCount = item.alertCount + 1;
+              if (snsRes.MessageId) {
+                updated.lastSnsMessageId = snsRes.MessageId;
+                updated.sentAlerts = [
+                  sanitizeAlertForPublic(freshAlert),
+                  ...(item.sentAlerts ?? []),
+                ].slice(0, 50);
+                if (updated.auditTrail[0]?.source === "SNS") {
+                  updated.auditTrail[0] = {
+                    ...updated.auditTrail[0],
+                    detail: `${updated.auditTrail[0].detail} | ${lockRes.lockStatus} | MessageId: ${snsRes.MessageId}`,
+                  };
+                }
+              }
+              mem.alertLog = [freshAlert, ...mem.alertLog].slice(0, 100);
+            }
+          } else if (!lockRes.acquired) {
+            freshAlert.suppressed = true;
+            freshAlert.reason =
+              "DEDUPLICATED — ConditionalCheckFailedException (DynamoDB lock active)";
+            suppressedCount += 1;
+            if (updated.auditTrail[0]?.source === "SNS") {
+              updated.auditTrail[0] = {
+                ...updated.auditTrail[0],
+                action: "Alert Deduplicated (DynamoDB Lock)",
+                detail: freshAlert.reason,
+                status: "SUPPRESSED",
+              };
+            }
+          }
+        } else if (suppressedAlert) {
           const lockCheck = await acquireDynamoDbDedupeLock({
             client,
             tableName: aws.tableName,
             tripId: item.id,
+            cycleId,
             currentDelayMin: item.currentDelayMin,
             dedupeKey: suppressedAlert.deduplicationKey,
             nowIso,
@@ -1632,11 +1777,19 @@ export async function pollAllViaEventBridge(): Promise<{
         },
         sns: {
           topicArn: aws.topicArn,
-          status: suppressedCount > 0 ? "DEDUPLICATED" : "NOT_TRIGGERED",
+          status:
+            publishedCount > 0
+              ? "SENT"
+              : suppressedCount > 0
+                ? "DEDUPLICATED"
+                : "NOT_TRIGGERED",
+          messageId: lastPollMessageId,
           deduplicationReason:
-            suppressedCount > 0
-              ? `Suppressed ${suppressedCount} duplicate alert(s) — cooldown active`
-              : "No new MISS_LIKELY transitions",
+            publishedCount > 0
+              ? `Published ${publishedCount} alert(s) on poll`
+              : suppressedCount > 0
+                ? `Suppressed ${suppressedCount} duplicate alert(s) — cooldown active`
+                : "No new MISS_LIKELY transitions",
           dedupeMethod: dedupeMethodSummary,
         },
       };
@@ -1682,10 +1835,45 @@ export async function pollAllViaEventBridge(): Promise<{
   const pollStart = performance.now();
   const updatedTrips: TripRecord[] = [];
   for (const trip of reanchorDemoTrips(mem.trips, new Date(memAnchorIso))) {
-    const { updated, suppressedAlert } = applyPollAudit(
+    const { updated, freshAlert, suppressedAlert } = applyPollAudit(
       trip,
       "SIMULATION SNS"
     );
+    const cycleId = getJourneyCycleId(trip.leg1.scheduledDep);
+
+    if (freshAlert) {
+      const capRes = await acquireDynamoDbSnsPublishCap({ nowIso });
+      if (!capRes.allowed) {
+        freshAlert.suppressed = true;
+        freshAlert.reason = capRes.capStatus;
+        freshAlert.dedupeMethod = capRes.capStatus;
+        suppressedCount += 1;
+        if (updated.auditTrail[0]?.source === "SNS") {
+          updated.auditTrail[0] = {
+            ...updated.auditTrail[0],
+            action: "Alert Blocked by Hourly Cap",
+            detail: capRes.capStatus,
+            status: "SUPPRESSED",
+          };
+        }
+      } else {
+        const msgId = `sim-msg-${Date.now().toString(36)}-${publishedCount}`;
+        freshAlert.snsMessageId = msgId;
+        lastPollMessageId = msgId;
+        publishedCount += 1;
+        updated.lastAlertAt = nowIso;
+        updated.lastAlertDelayMin = updated.currentDelayMin;
+        updated.lastAlertCycleId = cycleId;
+        updated.lastSnsMessageId = msgId;
+        updated.alertCount = trip.alertCount + 1;
+        updated.sentAlerts = [
+          sanitizeAlertForPublic(freshAlert),
+          ...(trip.sentAlerts ?? []),
+        ].slice(0, 50);
+        mem.alertLog = [freshAlert, ...mem.alertLog].slice(0, 100);
+      }
+    }
+
     updatedTrips.push(updated);
     if (suppressedAlert) {
       suppressedCount += 1;
@@ -1741,11 +1929,19 @@ export async function pollAllViaEventBridge(): Promise<{
       },
       sns: {
         topicArn: aws.topicArn,
-        status: suppressedCount > 0 ? "DEDUPLICATED" : "NOT_TRIGGERED",
+        status:
+          publishedCount > 0
+            ? "SENT"
+            : suppressedCount > 0
+              ? "DEDUPLICATED"
+              : "NOT_TRIGGERED",
+        messageId: lastPollMessageId,
         deduplicationReason:
-          suppressedCount > 0
-            ? `Suppressed ${suppressedCount} duplicate alert(s) — cooldown active`
-            : "No new MISS_LIKELY transitions",
+          publishedCount > 0
+            ? `Published ${publishedCount} alert(s) on poll`
+            : suppressedCount > 0
+              ? `Suppressed ${suppressedCount} duplicate alert(s) — cooldown active`
+              : "No new MISS_LIKELY transitions",
       },
     }),
   };
@@ -1788,6 +1984,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
     alertEntry: AlertDispatchRecord | null;
     shouldPublishSns: boolean;
   } {
+    const cycleId = getJourneyCycleId(target.leg1.scheduledDep);
     const previousStatus = target.evaluation.status;
     const evaluation = evaluateTripRisk(target, nextDelayMin);
     const decision = evaluateAlertDeduplication({
@@ -1797,6 +1994,9 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
       currentDelayMin: nextDelayMin,
       lastAlertDelayMin: target.lastAlertDelayMin,
       lastAlertAt: target.lastAlertAt,
+      lastAlertCycleId: target.lastAlertCycleId,
+      leg1ScheduledDep: target.leg1.scheduledDep,
+      cycleId,
       previousProjectedLeg1Arr: target.evaluation.projectedLeg1Arr,
       projectedLeg1Arr: evaluation.projectedLeg1Arr,
       nowIso,
@@ -1852,6 +2052,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
       lastAlertDelayMin: decision.shouldAlert
         ? nextDelayMin
         : target.lastAlertDelayMin,
+      lastAlertCycleId: decision.shouldAlert ? cycleId : target.lastAlertCycleId,
       alertCount: decision.shouldAlert
         ? target.alertCount + 1
         : target.alertCount,
@@ -1956,6 +2157,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
           client,
           tableName: aws.tableName,
           tripId: updatedTrip.id,
+          cycleId: getJourneyCycleId(updatedTrip.leg1.scheduledDep),
           currentDelayMin: updatedTrip.currentDelayMin,
           dedupeKey: alertEntry.deduplicationKey,
           nowIso,
@@ -1980,6 +2182,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
             updatedTrip.alertCount = target.alertCount;
             updatedTrip.lastAlertAt = target.lastAlertAt;
             updatedTrip.lastAlertDelayMin = target.lastAlertDelayMin;
+            updatedTrip.lastAlertCycleId = target.lastAlertCycleId;
             updatedTrip.sentAlerts = target.sentAlerts;
             if (updatedTrip.auditTrail[0]?.source === "SNS") {
               updatedTrip.auditTrail[0] = {
@@ -2005,7 +2208,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
               updatedTrip.sentAlerts = [
                 sanitizeAlertForPublic(alertEntry),
                 ...(target.sentAlerts ?? []),
-              ].slice(0, 25);
+              ].slice(0, 50);
               if (updatedTrip.auditTrail[0]?.source === "SNS") {
                 updatedTrip.auditTrail[0] = {
                   ...updatedTrip.auditTrail[0],
@@ -2021,6 +2224,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
           updatedTrip.alertCount = target.alertCount;
           updatedTrip.lastAlertAt = target.lastAlertAt;
           updatedTrip.lastAlertDelayMin = target.lastAlertDelayMin;
+          updatedTrip.lastAlertCycleId = target.lastAlertCycleId;
           if (updatedTrip.auditTrail[0]?.source === "SNS") {
             updatedTrip.auditTrail[0] = {
               ...updatedTrip.auditTrail[0],
@@ -2044,7 +2248,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
       );
 
       if (alertEntry && !alertEntry.suppressed) {
-        mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
+        mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 100);
       }
       mem.trips = items.map((t) => (t.id === updatedTrip.id ? updatedTrip : t));
       mem.lastPolledAt = nowIso;
@@ -2133,6 +2337,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
       updatedTrip.alertCount = target.alertCount;
       updatedTrip.lastAlertAt = target.lastAlertAt;
       updatedTrip.lastAlertDelayMin = target.lastAlertDelayMin;
+      updatedTrip.lastAlertCycleId = target.lastAlertCycleId;
       updatedTrip.sentAlerts = target.sentAlerts;
       if (updatedTrip.auditTrail[0]?.source === "SNS") {
         updatedTrip.auditTrail[0] = {
@@ -2149,13 +2354,13 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
       updatedTrip.sentAlerts = [
         sanitizeAlertForPublic(alertEntry),
         ...(target.sentAlerts ?? []),
-      ].slice(0, 25);
+      ].slice(0, 50);
     }
   }
 
   mem.trips = mem.trips.map((t) => (t.id === updatedTrip.id ? updatedTrip : t));
   if (alertEntry && !alertEntry.suppressed) {
-    mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
+    mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 100);
   }
   mem.lastPolledAt = nowIso;
 

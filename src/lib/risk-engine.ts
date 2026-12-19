@@ -195,6 +195,9 @@ export interface AlertDecisionInput {
   currentDelayMin: number;
   lastAlertDelayMin: number | null;
   lastAlertAt: string | null;
+  lastAlertCycleId?: string | null;
+  cycleId?: string;
+  leg1ScheduledDep?: string;
   previousProjectedLeg1Arr?: string;
   projectedLeg1Arr?: string;
   nowIso?: string;
@@ -207,10 +210,26 @@ export interface AlertDecisionResult {
 }
 
 /**
+ * Derive the journey cycle identifier as the IST calendar date (YYYY-MM-DD)
+ * of Leg 1's scheduled departure.
+ */
+export function getJourneyCycleId(leg1ScheduledDep: string): string {
+  const ms = Date.parse(leg1ScheduledDep);
+  if (Number.isNaN(ms)) {
+    const match = /^(\d{4}-\d{2}-\d{2})/.exec(leg1ScheduledDep);
+    return match ? match[1] : "unknown-cycle";
+  }
+  const shifted = new Date(ms + 330 * 60_000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}`;
+}
+
+/**
  * Fail-Safe Alert Deduplication:
  * Only fire an SNS alert when:
  *   1. Leg 1 has NOT already arrived (connection window still open), AND
- *   2. Transitioning INTO `MISS_LIKELY`, OR delay worsens by >= 30 min after the previous alert.
+ *   2. Transitioning INTO `MISS_LIKELY`, entering a fresh daily journey cycle,
+ *      OR delay worsens by >= 30 min after the previous alert in the SAME cycle.
  * Never spam duplicate alerts on repeated EventBridge polls.
  */
 export function evaluateAlertDeduplication(
@@ -223,13 +242,25 @@ export function evaluateAlertDeduplication(
     currentDelayMin,
     lastAlertDelayMin,
     lastAlertAt,
+    lastAlertCycleId,
+    cycleId,
+    leg1ScheduledDep,
     previousProjectedLeg1Arr,
     projectedLeg1Arr,
     nowIso,
   } = input;
 
+  const resolvedCycleId =
+    cycleId ?? (leg1ScheduledDep ? getJourneyCycleId(leg1ScheduledDep) : undefined);
+  const cycleChanged = Boolean(
+    resolvedCycleId && lastAlertCycleId && resolvedCycleId !== lastAlertCycleId
+  );
+  const effectiveLastAlertAt = cycleChanged ? null : lastAlertAt;
+  const effectiveLastAlertDelayMin = cycleChanged ? null : lastAlertDelayMin;
+
+  const keyPrefix = resolvedCycleId ? `${tripId}:${resolvedCycleId}` : tripId;
   const bucket = Math.floor(currentDelayMin / 30) * 30;
-  const deduplicationKey = `${tripId}:${nextStatus}:d${bucket}`;
+  const deduplicationKey = `${keyPrefix}:${nextStatus}:d${bucket}`;
 
   if (nowIso) {
     const nowMs = Date.parse(nowIso);
@@ -244,7 +275,7 @@ export function evaluateAlertDeduplication(
     ) {
       return {
         shouldAlert: false,
-        deduplicationKey: `${tripId}:LEG1_ARRIVED:d${bucket}`,
+        deduplicationKey: `${keyPrefix}:LEG1_ARRIVED:d${bucket}`,
         reason: "Leg 1 arrived; connection window closed — alert suppressed.",
       };
     }
@@ -261,32 +292,34 @@ export function evaluateAlertDeduplication(
   if (previousStatus !== "MISS_LIKELY") {
     return {
       shouldAlert: true,
-      deduplicationKey: `${tripId}:TRANSITION_MISS_LIKELY:d${currentDelayMin}`,
+      deduplicationKey: `${keyPrefix}:TRANSITION_MISS_LIKELY:d${currentDelayMin}`,
       reason: `Transitioned ${previousStatus} -> MISS_LIKELY at +${currentDelayMin}m fog delay.`,
     };
   }
 
-  if (lastAlertAt === null || lastAlertDelayMin === null) {
+  if (effectiveLastAlertAt === null || effectiveLastAlertDelayMin === null) {
     return {
       shouldAlert: true,
-      deduplicationKey: `${tripId}:INITIAL_MISS_LIKELY:d${currentDelayMin}`,
-      reason: `First MISS_LIKELY alert recorded at +${currentDelayMin}m fog delay.`,
+      deduplicationKey: `${keyPrefix}:INITIAL_MISS_LIKELY:d${currentDelayMin}`,
+      reason: cycleChanged
+        ? `Fresh journey cycle (${resolvedCycleId}) MISS_LIKELY alert at +${currentDelayMin}m fog delay.`
+        : `First MISS_LIKELY alert recorded at +${currentDelayMin}m fog delay.`,
     };
   }
 
-  const worseningMin = currentDelayMin - lastAlertDelayMin;
+  const worseningMin = currentDelayMin - effectiveLastAlertDelayMin;
   if (worseningMin >= 30) {
     return {
       shouldAlert: true,
-      deduplicationKey: `${tripId}:ESCALATION_30M:d${currentDelayMin}`,
-      reason: `Delay worsened by +${worseningMin}m (>= 30m threshold since last alert at +${lastAlertDelayMin}m).`,
+      deduplicationKey: `${keyPrefix}:ESCALATION_30M:d${currentDelayMin}`,
+      reason: `Delay worsened by +${worseningMin}m (>= 30m threshold since last alert at +${effectiveLastAlertDelayMin}m).`,
     };
   }
 
   return {
     shouldAlert: false,
     deduplicationKey,
-    reason: `Deduplicated: prior SNS alert sent at +${lastAlertDelayMin}m (+${worseningMin}m delta < 30m threshold).`,
+    reason: `Deduplicated: prior SNS alert sent at +${effectiveLastAlertDelayMin}m (+${worseningMin}m delta < 30m threshold).`,
   };
 }
 
@@ -327,9 +360,12 @@ export function buildSnsAlertPayload(params: {
     `Dedup Key: ${decision.deduplicationKey}`,
   ].join("\n");
 
+  const cycleId = getJourneyCycleId(trip.leg1.scheduledDep);
+
   return {
     id: `sns-${trip.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     tripId: trip.id,
+    cycleId,
     corridorLabel: trip.corridorLabel,
     recipientEmail: trip.alertEmail,
     deduplicationKey: decision.deduplicationKey,

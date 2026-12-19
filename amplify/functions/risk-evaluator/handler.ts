@@ -8,9 +8,14 @@ import {
 } from "@aws-sdk/lib-dynamodb";
 import type { EventBridgeEvent } from "aws-lambda";
 import {
+  acquireDynamoDbDedupeLock,
+  acquireDynamoDbSnsPublishCap,
+} from "../../../src/lib/dedupe-lock";
+import {
   buildSnsAlertPayload,
   evaluateAlertDeduplication,
   evaluateTripRisk,
+  getJourneyCycleId,
 } from "../../../src/lib/risk-engine";
 import {
   buildMaxTripStalenessEmfLog,
@@ -60,6 +65,7 @@ async function processTrip(
   const previousStatus = trip.evaluation.status;
   const nextDelayMin = Math.max(0, trip.currentDelayMin + deltaMin);
   const evaluation = evaluateTripRisk(trip, nextDelayMin);
+  const cycleId = getJourneyCycleId(trip.leg1.scheduledDep);
 
   const decision = evaluateAlertDeduplication({
     tripId: trip.id,
@@ -68,6 +74,9 @@ async function processTrip(
     currentDelayMin: nextDelayMin,
     lastAlertDelayMin: trip.lastAlertDelayMin,
     lastAlertAt: trip.lastAlertAt,
+    lastAlertCycleId: trip.lastAlertCycleId,
+    leg1ScheduledDep: trip.leg1.scheduledDep,
+    cycleId,
     previousProjectedLeg1Arr: trip.evaluation.projectedLeg1Arr,
     projectedLeg1Arr: evaluation.projectedLeg1Arr,
     nowIso,
@@ -88,31 +97,74 @@ async function processTrip(
   ];
 
   let alerted = false;
+  let snsMessageId: string | undefined;
+  let newSentAlerts = trip.sentAlerts;
   if (decision.shouldAlert && topicArn) {
-    const payload = buildSnsAlertPayload({
-      trip,
-      evaluation,
-      decision,
-      previousStatus,
-      transport: "AWS SNS",
+    const lockRes = await acquireDynamoDbDedupeLock({
+      client: ddbClient,
+      tableName,
+      tripId: trip.id,
+      cycleId,
+      currentDelayMin: nextDelayMin,
+      dedupeKey: decision.deduplicationKey,
       nowIso,
     });
-    const snsRes = await snsClient.send(
-      new PublishCommand({
-        TopicArn: topicArn,
-        Subject: payload.subject.slice(0, 100),
-        Message: payload.bodyPreview,
-      })
-    );
-    alerted = true;
-    newEvents.unshift({
-      id: `evt-sns-${Date.now() + 1}`,
-      timestamp: nowIso,
-      source: "SNS",
-      action: "Published fogline-alerts",
-      detail: `${decision.reason}${snsRes.MessageId ? ` | MessageId: ${snsRes.MessageId}` : ""}`,
-      status: "ALERT",
-    });
+    const capRes = lockRes.acquired
+      ? await acquireDynamoDbSnsPublishCap({
+          client: ddbClient,
+          tableName,
+          nowIso,
+        })
+      : null;
+
+    if (!lockRes.acquired) {
+      newEvents.unshift({
+        id: `evt-sns-sup-${Date.now() + 1}`,
+        timestamp: nowIso,
+        source: "SNS",
+        action: "Alert Deduplicated (DynamoDB Lock)",
+        detail: lockRes.lockStatus,
+        status: "SUPPRESSED",
+      });
+    } else if (capRes && !capRes.allowed) {
+      newEvents.unshift({
+        id: `evt-sns-cap-${Date.now() + 1}`,
+        timestamp: nowIso,
+        source: "SNS",
+        action: "Alert Blocked by Hourly Cap",
+        detail: capRes.capStatus,
+        status: "SUPPRESSED",
+      });
+    } else {
+      const payload = buildSnsAlertPayload({
+        trip,
+        evaluation,
+        decision,
+        previousStatus,
+        transport: "AWS SNS",
+        nowIso,
+      });
+      const snsRes = await snsClient.send(
+        new PublishCommand({
+          TopicArn: topicArn,
+          Subject: payload.subject.slice(0, 100),
+          Message: payload.bodyPreview,
+        })
+      );
+      alerted = true;
+      snsMessageId = snsRes.MessageId;
+      payload.snsMessageId = snsRes.MessageId;
+      payload.dedupeMethod = lockRes.lockStatus;
+      newSentAlerts = [payload, ...(trip.sentAlerts ?? [])].slice(0, 50);
+      newEvents.unshift({
+        id: `evt-sns-${Date.now() + 1}`,
+        timestamp: nowIso,
+        source: "SNS",
+        action: "Published fogline-alerts",
+        detail: `${decision.reason}${snsRes.MessageId ? ` | MessageId: ${snsRes.MessageId}` : ""}`,
+        status: "ALERT",
+      });
+    }
   } else if (evaluation.status === "MISS_LIKELY") {
     newEvents.unshift({
       id: `evt-sns-sup-${Date.now() + 1}`,
@@ -129,6 +181,9 @@ async function processTrip(
     currentDelayMin: nextDelayMin,
     lastAlertAt: alerted ? nowIso : trip.lastAlertAt,
     lastAlertDelayMin: alerted ? nextDelayMin : trip.lastAlertDelayMin,
+    lastAlertCycleId: alerted ? cycleId : trip.lastAlertCycleId,
+    lastSnsMessageId: snsMessageId ?? trip.lastSnsMessageId,
+    sentAlerts: newSentAlerts,
     alertCount: alerted ? trip.alertCount + 1 : trip.alertCount,
     evaluation,
     auditTrail: [...newEvents, ...trip.auditTrail].slice(0, 12),

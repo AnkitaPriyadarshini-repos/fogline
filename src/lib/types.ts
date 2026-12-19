@@ -37,6 +37,7 @@ export interface SelectedFallback extends FallbackTrain {
 export interface AlertDispatchRecord {
   id: string;
   tripId: string;
+  cycleId?: string;
   corridorLabel: string;
   recipientEmail: string;
   deduplicationKey: string;
@@ -151,6 +152,7 @@ export interface TripRecord {
   alertEmail: string;
   lastAlertAt: string | null;
   lastAlertDelayMin: number | null;
+  lastAlertCycleId?: string | null;
   lastSnsMessageId?: string;
   sentAlerts?: AlertDispatchRecord[];
   alertCount: number;

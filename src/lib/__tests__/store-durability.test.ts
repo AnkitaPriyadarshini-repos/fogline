@@ -5,7 +5,7 @@ import {
 } from "../dedupe-lock";
 import { formatIstTime } from "../format";
 import { buildFallbackIcs } from "../ics-export";
-import { formatIstShort } from "../risk-engine";
+import { formatIstShort, getJourneyCycleId } from "../risk-engine";
 import {
   getStoreSnapshot,
   pollAllViaEventBridge,
@@ -292,5 +292,80 @@ describe("store durability: audit-trail eviction, reset semantics, and publish c
           .length
       ).toBe(trip.alertCount);
     }
+  });
+
+  it("resets cooldown on daily cycle change while preserving history and enforcing once-per-cycle dedupe", async () => {
+    vi.useFakeTimers();
+    // Anchor on Cycle N (Dec 20 morning IST, before BBS 16:50 Leg 2 dep -> Leg 1 dep on Dec 20)
+    const cycleNTime = new Date("2026-12-20T03:00:00.000Z"); // 08:30 IST Dec 20
+    vi.setSystemTime(cycleNTime);
+    await reanchorScenarioClock(cycleNTime);
+
+    // (a) Fire alert in Cycle N on BBS with +50m fog delay
+    const cycleNSim = await simulateTripDelay({
+      tripId: "trip-bbs-hwh-ndls",
+      deltaMin: 50,
+    });
+    expect(cycleNSim.alertEntry?.suppressed).toBe(false);
+    const cycleNMsgId = cycleNSim.alertEntry?.snsMessageId;
+    const cycleNId = getJourneyCycleId(cycleNSim.trip.leg1.scheduledDep);
+    expect(cycleNMsgId).toBeTruthy();
+    expect(cycleNSim.alertEntry?.cycleId).toBe(cycleNId);
+    expect(cycleNSim.alertEntry?.deduplicationKey).toContain(cycleNId);
+
+    // (b) Repeated polls inside Cycle N must NOT send additional alerts
+    await pollAllViaEventBridge();
+    await pollAllViaEventBridge();
+    const afterCycleNPolls = await getStoreSnapshot();
+    const bbsCycleN = afterCycleNPolls.trips.find(
+      (t) => t.id === "trip-bbs-hwh-ndls"
+    )!;
+    expect(bbsCycleN.alertCount).toBe(1);
+
+    // Roll clock forward cleanly past Cycle N Leg 2 dep (16:50 IST Dec 20 -> now Dec 20 18:00 IST)
+    // Re-anchoring places BBS into Cycle N+1 (Dec 21) with the exact same +55m delay intact
+    const cycleNPlus1Time = new Date("2026-12-20T12:30:00.000Z"); // 18:00 IST Dec 20
+    vi.setSystemTime(cycleNPlus1Time);
+    const rolled = await reanchorScenarioClock(cycleNPlus1Time);
+    const bbsRolled = rolled.snapshot.trips.find(
+      (t) => t.id === "trip-bbs-hwh-ndls"
+    )!;
+    const cycleNPlus1Id = getJourneyCycleId(bbsRolled.leg1.scheduledDep);
+    expect(cycleNPlus1Id).not.toBe(cycleNId);
+    expect(bbsRolled.lastAlertAt).toBeNull();
+    expect(bbsRolled.lastAlertDelayMin).toBeNull();
+    expect(bbsRolled.alertCount).toBe(1); // history preserved across cycle boundary
+
+    // First poll in Cycle N+1 fires exactly ONE new alert for the same delay
+    await pollAllViaEventBridge();
+    // Second and third polls in Cycle N+1 are deduplicated
+    await pollAllViaEventBridge();
+    await pollAllViaEventBridge();
+
+    const finalSnap = await getStoreSnapshot();
+    const bbsFinal = finalSnap.trips.find(
+      (t) => t.id === "trip-bbs-hwh-ndls"
+    )!;
+    expect(bbsFinal.alertCount).toBe(2);
+
+    // (c) Parity alertCount === alertLog entries holds per trip and in total
+    let totalAlertCount = 0;
+    for (const trip of finalSnap.trips) {
+      totalAlertCount += trip.alertCount;
+      expect(
+        finalSnap.alertLog.filter((a) => a.tripId === trip.id).length
+      ).toBe(trip.alertCount);
+    }
+    expect(finalSnap.alertLog.length).toBe(totalAlertCount);
+
+    // (d) Previous cycle's MessageId and new cycle's MessageId are both present in alertLog
+    const bbsAlerts = finalSnap.alertLog.filter(
+      (a) => a.tripId === "trip-bbs-hwh-ndls"
+    );
+    expect(bbsAlerts.map((a) => a.snsMessageId)).toContain(cycleNMsgId);
+    expect(new Set(bbsAlerts.map((a) => a.cycleId))).toEqual(
+      new Set([cycleNId, cycleNPlus1Id])
+    );
+    expect(new Set(bbsAlerts.map((a) => a.snsMessageId)).size).toBe(2);
   });
 });
