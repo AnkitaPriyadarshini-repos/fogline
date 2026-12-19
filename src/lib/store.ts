@@ -324,9 +324,28 @@ function hydrateAlertLogFromTrips(
   currentLog: AlertDispatchRecord[],
   transport: "AWS SNS" | "SIMULATION SNS"
 ): AlertDispatchRecord[] {
-  let reconciled: AlertDispatchRecord[] = currentLog.map(sanitizeAlertForPublic);
+  // Keep alertLog strictly aligned 1-to-1 with dispatched (non-suppressed) alerts per trip,
+  // and never surface DEMO_SEED / SIMULATION markers in AWS LIVE mode.
+  let reconciled: AlertDispatchRecord[] = currentLog
+    .map(sanitizeAlertForPublic)
+    .filter((e) => {
+      if (e.suppressed) return false;
+      if (transport === "AWS SNS") {
+        return (
+          e.transport === "AWS SNS" &&
+          !e.isSeeded &&
+          !String(e.deduplicationKey || "").includes("seed")
+        );
+      }
+      return true;
+    });
 
   for (const trip of trips) {
+    if (trip.alertCount <= 0) {
+      reconciled = reconciled.filter((e) => e.tripId !== trip.id);
+      continue;
+    }
+
     const publishedSnsEvt =
       trip.auditTrail.find(
         (e) => e.source === "SNS" && /MessageId:\s*([^\s|]+)/i.test(e.detail)
@@ -340,9 +359,10 @@ function hydrateAlertLogFromTrips(
       );
     const snsEvt = publishedSnsEvt ?? trip.auditTrail.find((e) => e.source === "SNS");
     const msgMatch = snsEvt?.detail.match(/MessageId:\s*([^\s|]+)/i);
-    const hasRealMessageId = Boolean(msgMatch?.[1]);
+    const resolvedMessageId = trip.lastSnsMessageId ?? msgMatch?.[1];
+    const hasRealMessageId = Boolean(resolvedMessageId);
 
-    if (hasRealMessageId) {
+    if (hasRealMessageId || transport === "AWS SNS") {
       reconciled = reconciled.filter(
         (e) =>
           !(
@@ -352,29 +372,36 @@ function hydrateAlertLogFromTrips(
       );
     }
 
-    const existingForTrip = reconciled.filter((e) => e.tripId === trip.id);
-    const sentRealCount = existingForTrip.filter(
-      (e) => !e.suppressed && e.transport !== "DEMO_SEED" && !e.isSeeded
-    ).length;
+    let existingForTrip = reconciled.filter((e) => e.tripId === trip.id);
+    if (existingForTrip.length > trip.alertCount) {
+      const keepIds = new Set(
+        existingForTrip.slice(0, trip.alertCount).map((e) => e.id)
+      );
+      reconciled = reconciled.filter(
+        (e) => e.tripId !== trip.id || keepIds.has(e.id)
+      );
+      existingForTrip = reconciled.filter((e) => e.tripId === trip.id);
+    }
 
-    if (
-      (hasRealMessageId && sentRealCount === 0) ||
-      trip.alertCount > existingForTrip.filter((e) => !e.suppressed).length ||
-      (trip.alertCount > 0 && existingForTrip.length === 0)
-    ) {
+    const missingCount = Math.max(0, trip.alertCount - existingForTrip.length);
+    for (let i = 0; i < missingCount; i += 1) {
       const isSeededEvent =
+        transport !== "AWS SNS" &&
         !hasRealMessageId &&
         (Boolean(snsEvt?.id.startsWith("evt-seed-sns-")) ||
           Boolean(snsEvt?.action.includes("DEMO_SEED")) ||
           trip.id === "trip-lko-mb-dec");
-      const decision = evaluateAlertDeduplication({
-        tripId: trip.id,
-        previousStatus: "WATCH",
-        nextStatus: trip.evaluation.status,
-        currentDelayMin: trip.currentDelayMin,
-        lastAlertDelayMin: null,
-        lastAlertAt: null,
-      });
+      const decision = hasRealMessageId
+        ? {
+            shouldAlert: true,
+            reason: `Published to Amazon SNS (${resolvedMessageId})`,
+            deduplicationKey: `${trip.id}:sns:${resolvedMessageId}:${i}`,
+          }
+        : {
+            shouldAlert: true,
+            reason: `Transition into MISS_LIKELY (SNS alert delivered)`,
+            deduplicationKey: `${trip.id}:sns:${i}`,
+          };
       const built = buildSnsAlertPayload({
         trip,
         evaluation: trip.evaluation,
@@ -383,6 +410,7 @@ function hydrateAlertLogFromTrips(
         transport: isSeededEvent ? "DEMO_SEED" : transport,
         nowIso: publishedSnsEvt?.timestamp ?? trip.lastAlertAt ?? trip.updatedAt,
       });
+      built.id = `${built.id}-${i}`;
       built.recipientEmail = SANDBOX_RECIPIENT_PLACEHOLDER;
       if (isSeededEvent) {
         built.isSeeded = true;
@@ -390,12 +418,27 @@ function hydrateAlertLogFromTrips(
         built.dedupeMethod = "DEMO_SEED · baseline fixture";
       } else {
         built.isSeeded = false;
-        built.snsMessageId = msgMatch?.[1];
+        built.suppressed = false;
+        built.snsMessageId = resolvedMessageId;
         built.dedupeMethod = "DynamoDB conditional lock (acquired)";
       }
       reconciled.unshift(built);
     }
   }
+
+  // Final guard: drop entries for any trip not present or exceeding alertCount
+  const countByTrip = new Map<string, number>();
+  for (const trip of trips) {
+    countByTrip.set(trip.id, Math.max(0, trip.alertCount));
+  }
+  const seenPerTrip = new Map<string, number>();
+  reconciled = reconciled.filter((entry) => {
+    const allowed = countByTrip.get(entry.tripId) ?? 0;
+    const seen = seenPerTrip.get(entry.tripId) ?? 0;
+    if (seen >= allowed) return false;
+    seenPerTrip.set(entry.tripId, seen + 1);
+    return true;
+  });
 
   return reconciled.slice(0, 25);
 }
@@ -432,6 +475,9 @@ function applySimulationToTrip(
       lastAlertAt: evaluation.status === "MISS_LIKELY" ? trip.lastAlertAt : null,
       lastAlertDelayMin:
         evaluation.status === "MISS_LIKELY" ? trip.lastAlertDelayMin : null,
+      lastSnsMessageId:
+        evaluation.status === "MISS_LIKELY" ? trip.lastSnsMessageId : undefined,
+      alertCount: evaluation.status === "MISS_LIKELY" ? trip.alertCount : 0,
       evaluation,
       auditTrail: [resetAudit, ...trip.auditTrail].slice(0, 12),
       lastEvaluatedAt: nowIso,
@@ -954,11 +1000,14 @@ export async function simulateTripDelay(params: {
               );
               snsMessageId = snsRes.MessageId;
               alertEntry.snsMessageId = snsRes.MessageId;
-              if (snsRes.MessageId && updatedTrip.auditTrail[0]?.source === "SNS") {
-                updatedTrip.auditTrail[0] = {
-                  ...updatedTrip.auditTrail[0],
-                  detail: `${updatedTrip.auditTrail[0].detail} | ${lockRes.lockStatus} | MessageId: ${snsRes.MessageId}`,
-                };
+              if (snsRes.MessageId) {
+                updatedTrip.lastSnsMessageId = snsRes.MessageId;
+                if (updatedTrip.auditTrail[0]?.source === "SNS") {
+                  updatedTrip.auditTrail[0] = {
+                    ...updatedTrip.auditTrail[0],
+                    detail: `${updatedTrip.auditTrail[0].detail} | ${lockRes.lockStatus} | MessageId: ${snsRes.MessageId}`,
+                  };
+                }
               }
             } else if (!lockRes.acquired) {
               alertEntry.suppressed = true;
@@ -990,7 +1039,9 @@ export async function simulateTripDelay(params: {
           })
         );
 
-        if (alertEntry) {
+        if (params.reset && updatedTrip.alertCount === 0) {
+          mem.alertLog = mem.alertLog.filter((a) => a.tripId !== updatedTrip.id);
+        } else if (alertEntry && !alertEntry.suppressed) {
           mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
         }
         mem.trips = mem.trips.map((t) =>
@@ -1067,7 +1118,9 @@ export async function simulateTripDelay(params: {
   }
 
   mem.trips = mem.trips.map((t) => (t.id === updatedTrip.id ? updatedTrip : t));
-  if (alertEntry) {
+  if (params.reset && updatedTrip.alertCount === 0) {
+    mem.alertLog = mem.alertLog.filter((a) => a.tripId !== updatedTrip.id);
+  } else if (alertEntry && !alertEntry.suppressed) {
     mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
   }
   mem.lastPolledAt = nowIso;
@@ -1257,7 +1310,6 @@ export async function pollAllViaEventBridge(): Promise<{
         updatedItems.push(updated);
         if (suppressedAlert) {
           suppressedCount += 1;
-          mem.alertLog = [suppressedAlert, ...mem.alertLog].slice(0, 25);
         }
       }
 
@@ -1342,7 +1394,6 @@ export async function pollAllViaEventBridge(): Promise<{
     updatedTrips.push(updated);
     if (suppressedAlert) {
       suppressedCount += 1;
-      mem.alertLog = [suppressedAlert, ...mem.alertLog].slice(0, 25);
     }
   }
 
@@ -1613,11 +1664,14 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
           );
           snsMessageId = snsRes.MessageId;
           alertEntry.snsMessageId = snsRes.MessageId;
-          if (snsRes.MessageId && updatedTrip.auditTrail[0]?.source === "SNS") {
-            updatedTrip.auditTrail[0] = {
-              ...updatedTrip.auditTrail[0],
-              detail: `${updatedTrip.auditTrail[0].detail} | ${lockRes.lockStatus} | MessageId: ${snsRes.MessageId}`,
-            };
+          if (snsRes.MessageId) {
+            updatedTrip.lastSnsMessageId = snsRes.MessageId;
+            if (updatedTrip.auditTrail[0]?.source === "SNS") {
+              updatedTrip.auditTrail[0] = {
+                ...updatedTrip.auditTrail[0],
+                detail: `${updatedTrip.auditTrail[0].detail} | ${lockRes.lockStatus} | MessageId: ${snsRes.MessageId}`,
+              };
+            }
           }
         } else if (!lockRes.acquired) {
           alertEntry.suppressed = true;
@@ -1648,7 +1702,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
         })
       );
 
-      if (alertEntry) {
+      if (alertEntry && !alertEntry.suppressed) {
         mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
       }
       mem.trips = items.map((t) => (t.id === updatedTrip.id ? updatedTrip : t));
@@ -1725,7 +1779,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
   }
 
   mem.trips = mem.trips.map((t) => (t.id === updatedTrip.id ? updatedTrip : t));
-  if (alertEntry) {
+  if (alertEntry && !alertEntry.suppressed) {
     mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
   }
   mem.lastPolledAt = nowIso;

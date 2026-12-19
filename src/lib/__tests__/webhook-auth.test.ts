@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   computeHmacSha256Hex,
+  mintUiActionToken,
+  verifyMutatingRequest,
+  verifyUiActionToken,
   verifyWebhookSignature,
 } from "../webhook-auth";
 
@@ -71,5 +74,53 @@ describe("webhook-auth: fail-closed HMAC-SHA256 verification", () => {
     expect(tampered.ok).toBe(false);
     expect(tampered.status).toBe(401);
     expect(tampered.webhookAuth).toBe("hmac-sha256-failed");
+  });
+
+  it("verifies SSR-minted X-Fogline-Ui-Token and rejects expired or forged tokens", () => {
+    const secret = "fogline-winter-hacks-secret";
+    const now = 1_797_700_000_000;
+    const token = mintUiActionToken(secret, now);
+    expect(token).toBeTruthy();
+    expect(verifyUiActionToken(token, secret, now + 10_000)).toBe(true);
+    expect(verifyUiActionToken(token, secret, now + 13 * 3600_000)).toBe(
+      false
+    );
+    expect(verifyUiActionToken(`${now}.${"f".repeat(64)}`, secret, now)).toBe(
+      false
+    );
+    expect(mintUiActionToken(undefined, now)).toBeNull();
+  });
+
+  it("fails closed (401) for unsigned mutating requests when no signature or UI token is supplied", () => {
+    const secret = "fogline-winter-hacks-secret";
+
+    const unsigned = verifyMutatingRequest({
+      rawBody: "{}",
+      signatureHeader: null,
+      uiTokenHeader: null,
+      secret,
+    });
+    expect(unsigned.ok).toBe(false);
+    expect(unsigned.status).toBe(401);
+
+    const noSecret = verifyMutatingRequest({
+      rawBody: "{}",
+      signatureHeader: null,
+      uiTokenHeader: "12345.abcd",
+      secret: undefined,
+    });
+    expect(noSecret.ok).toBe(false);
+    expect(noSecret.status).toBe(401);
+
+    const validUiToken = mintUiActionToken(secret, 1_797_700_000_000);
+    const viaUi = verifyMutatingRequest({
+      rawBody: "{}",
+      signatureHeader: null,
+      uiTokenHeader: validUiToken,
+      secret,
+      nowMs: 1_797_700_005_000,
+    });
+    expect(viaUi.ok).toBe(true);
+    expect(viaUi.status).toBe(200);
   });
 });

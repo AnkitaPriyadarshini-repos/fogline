@@ -144,6 +144,7 @@ export interface TripRecord {
   alertEmail: string;
   lastAlertAt: string | null;
   lastAlertDelayMin: number | null;
+  lastSnsMessageId?: string;
   alertCount: number;
   candidateFallbacks: FallbackTrain[];
   evaluation: RiskEvaluation;

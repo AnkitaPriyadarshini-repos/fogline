@@ -45,6 +45,7 @@ const FILTER_LABELS: Array<{ key: FilterOption; label: string; dotClass: string 
 
 interface CommandBoardProps {
   initialSnapshot: StoreSnapshot;
+  uiToken?: string | null;
 }
 
 interface StatusToast {
@@ -62,7 +63,7 @@ interface SurgeStepChip {
   label: string;
 }
 
-export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
+export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
   const [snapshot, setSnapshot] = useState<StoreSnapshot>(initialSnapshot);
   const [viewMode, setViewMode] = useState<ViewMode>("PASSENGER");
   const [filter, setFilter] = useState<FilterOption>("ALL");
@@ -191,6 +192,16 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
     el?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  function buildActionHeaders(): Record<string, string> {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (uiToken) {
+      headers["X-Fogline-Ui-Token"] = uiToken;
+    }
+    return headers;
+  }
+
   async function handleSimulate(
     tripId: string,
     options: { deltaMin?: number; reset?: boolean }
@@ -202,7 +213,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
     try {
       const response = await fetch("/api/simulate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: buildActionHeaders(),
         body: JSON.stringify({ tripId, ...options }),
       });
 
@@ -263,7 +274,11 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
     setIsPolling(true);
     setErrorBanner(null);
     try {
-      const response = await fetch("/api/poll", { method: "POST" });
+      const response = await fetch("/api/poll", {
+        method: "POST",
+        headers: buildActionHeaders(),
+        body: "{}",
+      });
       if (!response.ok) {
         throw new Error(`EventBridge poll failed (${response.status})`);
       }
@@ -300,7 +315,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
     setErrorBanner(null);
     const response = await fetch("/api/trips", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: buildActionHeaders(),
       body: JSON.stringify(input),
     });
 
@@ -408,7 +423,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
       // Ensure baseline +5m before replaying cascade
       await fetch("/api/simulate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: buildActionHeaders(),
         body: JSON.stringify({
           tripId: "trip-bbs-hwh-ndls",
           reset: true,
@@ -418,7 +433,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
       // Step 1: T+0m Scenario +20m delta (+25m total) -> WATCH
       const r1 = await fetch("/api/simulate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: buildActionHeaders(),
         body: JSON.stringify({
           tripId: "trip-bbs-hwh-ndls",
           deltaMin: 20,
@@ -450,7 +465,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
       // Step 2: T+15m Scenario +30m delta (+55m total) -> MISS_LIKELY + Fallback 12273 + SNS alert
       const r2 = await fetch("/api/simulate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: buildActionHeaders(),
         body: JSON.stringify({
           tripId: "trip-bbs-hwh-ndls",
           deltaMin: 30,
@@ -486,7 +501,11 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
       await new Promise((r) => setTimeout(r, 650));
 
       // Step 3: T+30m EventBridge Poll -> Duplicate SNS suppressed
-      const r3 = await fetch("/api/poll", { method: "POST" });
+      const r3 = await fetch("/api/poll", {
+        method: "POST",
+        headers: buildActionHeaders(),
+        body: "{}",
+      });
       const d3 = (await r3.json()) as {
         snapshot?: StoreSnapshot;
         suppressedCount?: number;

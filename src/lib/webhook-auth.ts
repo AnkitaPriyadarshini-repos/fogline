@@ -15,6 +15,115 @@ export function computeHmacSha256Hex(rawBody: string, secret: string): string {
   return createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
 }
 
+const UI_TOKEN_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+
+export function mintUiActionToken(
+  secret?: string,
+  nowMs = Date.now()
+): string | null {
+  const trimmed = secret?.trim();
+  if (!trimmed) return null;
+  const ts = String(Math.floor(nowMs));
+  const sig = computeHmacSha256Hex(`fogline-ui-action:${ts}`, trimmed);
+  return `${ts}.${sig}`;
+}
+
+export function verifyUiActionToken(
+  tokenHeader: string | null | undefined,
+  secret?: string,
+  nowMs = Date.now()
+): boolean {
+  const trimmed = secret?.trim();
+  if (!trimmed) return false;
+  const raw = tokenHeader?.trim();
+  if (!raw) return false;
+
+  const dotIdx = raw.indexOf(".");
+  if (dotIdx <= 0) return false;
+  const tsStr = raw.slice(0, dotIdx);
+  const providedSig = raw.slice(dotIdx + 1).toLowerCase();
+  if (!/^\d+$/.test(tsStr)) return false;
+
+  const ts = Number.parseInt(tsStr, 10);
+  if (nowMs - ts > UI_TOKEN_MAX_AGE_MS || ts - nowMs > 60_000) {
+    return false;
+  }
+
+  const expectedHex = computeHmacSha256Hex(
+    `fogline-ui-action:${tsStr}`,
+    trimmed
+  ).toLowerCase();
+  if (providedSig.length !== expectedHex.length) {
+    return false;
+  }
+
+  return timingSafeEqual(
+    Buffer.from(providedSig, "utf8"),
+    Buffer.from(expectedHex, "utf8")
+  );
+}
+
+/**
+ * Fail-closed verification for mutating routes (/api/poll, /api/simulate, POST /api/trips):
+ * accepts either X-Fogline-Signature (HMAC-SHA256 over raw body) or a short-lived
+ * SSR-minted X-Fogline-Ui-Token signed with WEBHOOK_SECRET.
+ */
+export function verifyMutatingRequest(params: {
+  rawBody: string;
+  signatureHeader: string | null | undefined;
+  uiTokenHeader: string | null | undefined;
+  secret?: string;
+  nowMs?: number;
+}): WebhookVerificationResult {
+  const secret = params.secret?.trim();
+  if (!secret) {
+    return {
+      ok: false,
+      status: 401,
+      webhookAuth: "hmac-sha256-failed",
+      reason:
+        "WEBHOOK_SECRET is not configured; mutating endpoint fails closed (401 Unauthorized).",
+    };
+  }
+
+  if (params.signatureHeader?.trim()) {
+    return verifyWebhookSignature({
+      rawBody: params.rawBody,
+      signatureHeader: params.signatureHeader,
+      secret,
+    });
+  }
+
+  if (params.uiTokenHeader?.trim()) {
+    const validUi = verifyUiActionToken(
+      params.uiTokenHeader,
+      secret,
+      params.nowMs
+    );
+    if (validUi) {
+      return {
+        ok: true,
+        status: 200,
+        webhookAuth: "hmac-sha256-verified",
+      };
+    }
+    return {
+      ok: false,
+      status: 401,
+      webhookAuth: "hmac-sha256-failed",
+      reason: "Invalid or expired X-Fogline-Ui-Token header.",
+    };
+  }
+
+  return {
+    ok: false,
+    status: 401,
+    webhookAuth: "hmac-sha256-failed",
+    reason:
+      "Missing X-Fogline-Signature or X-Fogline-Ui-Token header (401 Unauthorized).",
+  };
+}
+
 /**
  * Fail-closed HMAC-SHA256 verification for X-Fogline-Signature using
  * crypto.timingSafeEqual. Rejects with 401 Unauthorized when WEBHOOK_SECRET

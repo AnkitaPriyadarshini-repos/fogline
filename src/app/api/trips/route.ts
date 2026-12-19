@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createTrip, getStoreSnapshot } from "@/lib/store";
 import type { CreateTripInput } from "@/lib/types";
+import { verifyMutatingRequest } from "@/lib/webhook-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,32 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as Partial<CreateTripInput>;
+    const rawBody = await request.text();
+    const auth = verifyMutatingRequest({
+      rawBody,
+      signatureHeader: request.headers.get("x-fogline-signature"),
+      uiTokenHeader: request.headers.get("x-fogline-ui-token"),
+      secret: process.env.WEBHOOK_SECRET,
+    });
+    if (!auth.ok) {
+      return NextResponse.json(
+        {
+          error: auth.reason ?? "Unauthorized trip creation request.",
+          webhookAuth: auth.webhookAuth,
+        },
+        { status: 401 }
+      );
+    }
+
+    let body: Partial<CreateTripInput>;
+    try {
+      body = (rawBody ? JSON.parse(rawBody) : {}) as Partial<CreateTripInput>;
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON payload." },
+        { status: 400 }
+      );
+    }
 
     if (
       !body.leg1TrainNumber ||

@@ -64,18 +64,15 @@ flowchart LR
 curl -s https://main.dy3m6l0h1cobn.amplifyapp.com/api/health
 curl -s https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips
 
-# 2. Trigger live AWS simulation (+45m fog delay on BBS -> HWH -> NDLS -> returns 200 OK, ExecutionTrace & real SNS MessageId)
-curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/simulate \
+# 2. Verify mutating endpoints fail closed with 401 Unauthorized when unsigned
+curl -i -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/poll
+curl -i -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/simulate \
   -H "Content-Type: application/json" \
   -d '{"tripId":"trip-bbs-hwh-ndls","deltaMin":45}'
 
-# Reset BBS corridor cleanly afterward:
-curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/simulate \
-  -H "Content-Type: application/json" \
-  -d '{"tripId":"trip-bbs-hwh-ndls","reset":true}'
-
-# 2b. Fail-closed HMAC-SHA256 webhook verification on POST /api/webhook
-# Unsigned requests ALWAYS fail closed with 401 Unauthorized; with WEBHOOK_SECRET configured in Amplify:
+# 2b. Interactive live AWS simulation (zero secret needed in browser UI) or signed HMAC-SHA256 curl:
+# In the browser console: click "+45m" or "Replay Fog Surge" -> inspects ExecutionTrace & real SNS MessageId -> click "Reset".
+# Via curl with WEBHOOK_SECRET configured:
 BODY='{"trainNo":"12278","stationCode":"HWH","delayMin":55,"visibilityMeters":65,"source":"NTES"}'
 SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" | awk '{print $NF}')
 curl -i -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/webhook \
@@ -99,7 +96,7 @@ curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips/parse-pnr \
 | **CloudWatch Alarms** | `fogline-stale-evaluations` (15m zero-invocation alarm) & `fogline-evaluator-dlq-depth` | Configured |
 | **Amazon SNS** | `fogline-alerts` (real `MessageId` receipts, deduplicated transitions & ≥30m escalations) | Verified & Subscribed |
 | **Least-Privilege IAM** | `FoglineAmplifyComputeRole` (`FoglineSSRPolicy` scoped to table, Lambda, topic) | Attached |
-| **Unit Tests (`Vitest`)** | `risk-engine` (11), `fog-forecast` (5), `fog-weather` (4), `webhook-auth` (3), `dedupe-lock` (2), `pnr-parser` (2), `ics-export` (2) | **29 / 29 Passing** |
+| **Unit Tests (`Vitest`)** | `risk-engine` (11), `fog-forecast` (5), `webhook-auth` (5), `fog-weather` (4), `auth-routes` (3), `dedupe-lock` (2), `pnr-parser` (2), `ics-export` (2) | **34 / 34 Passing** |
 
 ---
 
@@ -112,7 +109,7 @@ curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips/parse-pnr \
   status             = SAFE (netMarginMin >= 20) | WATCH (0 <= netMarginMin < 20) | MISS_LIKELY (netMarginMin < 0)
   ```
   Fallback recovery options subtract both `stationTransferMin` and `personalBufferMin` uniformly (satisfying `>= stationTransferMin + 15m` post-arrival).
-- **Fail-Closed Signed Generic Webhook Endpoint (Simulated/Manual Trigger) (`POST /api/webhook` & `/api/ingest/webhook`):** Enforces `X-Fogline-Signature` HMAC-SHA256 verification via `crypto.timingSafeEqual` (`src/lib/webhook-auth.ts`); returns `401 Unauthorized` whenever `WEBHOOK_SECRET` is unset or the signature is missing/invalid.
+- **Fail-Closed Auth on Mutating Routes (`POST /api/webhook`, `/api/ingest/webhook`, `/api/poll`, `/api/simulate`, `/api/trips`):** Enforces `X-Fogline-Signature` HMAC-SHA256 verification via `crypto.timingSafeEqual` (and short-lived SSR-minted `X-Fogline-Ui-Token` on UI actions); returns `401 Unauthorized` on all unsigned external requests (`src/lib/webhook-auth.ts`).
 - **Durable Conditional DynamoDB Deduplication (`src/lib/dedupe-lock.ts`):** Acquires atomic alert locks in `FoglineTrips` via `PutCommand` with `ConditionExpression: attribute_not_exists(id) OR expiresAt < :nowSec`, catching `ConditionalCheckFailedException` as `DEDUPLICATED — ConditionalCheckFailedException`.
 - **Live Open-Meteo Visibility + Fog Heuristic Projection (`src/lib/fog-weather.ts` & `src/lib/fog-forecast.ts`):** Fetches live visibility & humidity from Open-Meteo (`MB`, `CNB`, `HWH`, 5m cache, 3s timeout fallback) and projects `+30m / +60m / +90m` slip using a deterministic heuristic.
 - **Booking-Text Parser (Two-Leg Sample Format) (`POST /api/trips/parse-pnr`):** Parses pasted two-leg itinerary text into train numbers, station codes, IST schedules, and suggested station transfer buffers inside `+ Add Trip`.
