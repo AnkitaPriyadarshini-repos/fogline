@@ -21,6 +21,7 @@ const NODE_STYLES: Record<
     line: string;
     badge: string;
     text: string;
+    bottomBar: string;
   }
 > = {
   SAFE: {
@@ -30,6 +31,7 @@ const NODE_STYLES: Record<
     line: "from-emerald-500/70 via-emerald-400/50 to-emerald-500/30",
     badge: "border-emerald-400/35 bg-emerald-500/15 text-emerald-300",
     text: "text-emerald-300",
+    bottomBar: "bg-emerald-400",
   },
   WATCH: {
     dot: "bg-amber-400 border-amber-200",
@@ -38,6 +40,7 @@ const NODE_STYLES: Record<
     line: "from-amber-500/70 via-amber-400/50 to-amber-500/30",
     badge: "border-amber-400/35 bg-amber-500/15 text-amber-300",
     text: "text-amber-300",
+    bottomBar: "bg-amber-400",
   },
   MISS_LIKELY: {
     dot: "bg-rose-500 border-rose-200",
@@ -46,6 +49,7 @@ const NODE_STYLES: Record<
     line: "from-rose-500/80 via-rose-400/50 to-indigo-400/60",
     badge: "border-rose-400/40 bg-rose-500/20 text-rose-200",
     text: "text-rose-300",
+    bottomBar: "bg-rose-500",
   },
 };
 
@@ -62,7 +66,7 @@ export function CorridorSchematic({
     <section
       id="corridor-schematic"
       aria-label="Live Indian Railways fog corridor schematic"
-      className="relative overflow-hidden rounded-2xl border border-slate-800/90 bg-[#0B1220] p-4 text-white shadow-sm"
+      className="relative overflow-hidden rounded-2xl border border-slate-800/90 bg-[#0B1220] p-4 text-white shadow-lg shadow-slate-900/10"
       style={{
         backgroundImage:
           "radial-gradient(640px circle at 85% 0%, rgba(79,70,229,0.18), transparent 60%), radial-gradient(480px circle at 15% 100%, rgba(16,185,129,0.08), transparent 55%), linear-gradient(to right, rgba(255,255,255,0.025) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.025) 1px, transparent 1px)",
@@ -134,10 +138,16 @@ export function CorridorSchematic({
                 onClick={() => onSelectTrip(trip.id)}
                 className={`group relative overflow-hidden rounded-xl border p-3.5 text-left transition-all hover:border-white/30 hover:bg-white/[0.07] active:scale-[0.99] ${
                   isSelected
-                    ? "border-[#4F46E5] bg-white/[0.09] ring-1 ring-[#4F46E5]/60"
-                    : "border-white/10 bg-white/[0.04]"
+                    ? "border-indigo-400/50 bg-white/[0.06] ring-1 ring-indigo-400/60"
+                    : "border-white/10 bg-white/[0.04] opacity-85 hover:opacity-100"
                 }`}
               >
+                {isSelected && (
+                  <span
+                    className={`absolute inset-x-0 bottom-0 h-[1.5px] ${st.bottomBar}`}
+                    aria-hidden="true"
+                  />
+                )}
                 {isDelayed && (
                   <div
                     className={`pointer-events-none absolute left-1/2 top-1/2 h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl ${st.fogAura}`}
@@ -207,7 +217,7 @@ export function CorridorSchematic({
                   </div>
                 </div>
 
-                <div className="relative flex items-center justify-between font-mono text-[10px] text-slate-400">
+                <div className="relative flex items-center justify-between font-mono text-[10px] tabular-nums text-slate-400">
                   <span className="inline-flex items-center gap-1">
                     {trip.leg1.trainNumber}
                     <ArrowRight className="h-2.5 w-2.5 text-slate-500" />
@@ -215,7 +225,7 @@ export function CorridorSchematic({
                       ? `${trip.evaluation.selectedFallback.trainNumber} (ALT)`
                       : trip.leg2.trainNumber}
                   </span>
-                  <span className={`font-semibold ${st.text}`}>
+                  <span className={`font-semibold tabular-nums ${st.text}`}>
                     +{trip.currentDelayMin}m · MARGIN{" "}
                     {formatSignedMinutes(trip.evaluation.netMarginMin)}
                   </span>

@@ -95,7 +95,7 @@ export function TripCard({
   });
 
   const humanVerdict = buildHumanVerdict(trip);
-  const marginTooltip = `Net margin = ${formatSignedMinutes(evaluation.netMarginMin)} | Effective buffer ${formatSignedMinutes(evaluation.effectiveBufferMin)} (${evaluation.scheduledGapMin}m gap − ${trip.currentDelayMin}m delay − ${trip.stationTransferMin}m transfer) − ${trip.personalBufferMin}m personal buffer`;
+  const marginTooltip = `Transfer buffer (${evaluation.scheduledGapMin}m gap − ${trip.stationTransferMin}m transfer − ${trip.personalBufferMin}m personal) minus projected fog delay (${trip.currentDelayMin}m) = ${formatSignedMinutes(evaluation.netMarginMin)} net margin`;
 
   const requiredBufferMin = trip.stationTransferMin + trip.personalBufferMin;
   const totalWindowMin = Math.max(
@@ -189,7 +189,7 @@ export function TripCard({
             </p>
 
             {isOps && (
-              <p className="mt-1 font-mono text-[11px] text-slate-600">
+              <p className="mt-1 font-mono text-[11px] tabular-nums text-slate-600">
                 {trip.corridorTag} · {trip.alertEmail} · ALERTS SENT:{" "}
                 <span className="font-semibold text-[#0F172A]">
                   {trip.alertCount}
@@ -294,7 +294,7 @@ export function TripCard({
                     <span>ARR {trip.leg1.toCode}</span>
                     {isDelayed && (
                       <span
-                        className={`rounded px-1 font-bold ${
+                        className={`rounded px-1 font-bold tabular-nums ${
                           evaluation.status === "MISS_LIKELY"
                             ? "bg-[#FEF2F2] text-[#DC2626]"
                             : "bg-[#FFFBEB] text-[#D97706]"
@@ -304,10 +304,10 @@ export function TripCard({
                       </span>
                     )}
                   </div>
-                  <div className="flex flex-wrap items-baseline gap-2">
+                  <div className="flex flex-wrap items-baseline gap-0.5">
                     {isDelayed ? (
                       <>
-                        <span className="text-xs text-[#DC2626] line-through tabular-nums">
+                        <span className="mr-1.5 text-xs text-slate-400 line-through decoration-rose-500/70 tabular-nums">
                           {formatIstTime(trip.leg1.scheduledArr)}
                         </span>
                         <span className="text-sm font-bold tabular-nums text-[#0F172A]">
@@ -351,7 +351,8 @@ export function TripCard({
                   </>
                 )}
                 <div
-                  className={`relative flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-xs font-bold shadow-sm ${style.softSurface}`}
+                  title={marginTooltip}
+                  className={`relative flex cursor-help items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-xs font-bold shadow-sm ${style.softSurface}`}
                   style={{ color: style.hex }}
                 >
                   {isDelayed && <CloudFog className="h-3.5 w-3.5" />}
@@ -361,7 +362,7 @@ export function TripCard({
 
               <div
                 title={marginTooltip}
-                className="mt-1.5 cursor-help text-center font-mono text-[10px] text-slate-600"
+                className="mt-1.5 cursor-help text-center font-mono text-[10px] tabular-nums text-slate-600"
               >
                 <div>
                   XFER {trip.stationTransferMin}m · PERS {trip.personalBufferMin}m
@@ -419,11 +420,11 @@ export function TripCard({
 
           {/* Shaded Buffer Gap Bar */}
           <div className="mt-2.5 border-t border-slate-200/80 pt-2">
-            <div className="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] font-medium text-slate-600">
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] font-medium tabular-nums text-slate-600">
               <span>
                 TRANSFER WINDOW ({evaluation.scheduledGapMin}m SCHEDULED GAP)
               </span>
-              <span style={{ color: style.hex }} className="font-bold">
+              <span style={{ color: style.hex }} className="font-bold tabular-nums">
                 {evaluation.status === "MISS_LIKELY"
                   ? `DEFICIT ${Math.abs(evaluation.netMarginMin)}m BELOW SAFE THRESHOLD`
                   : evaluation.status === "WATCH"
@@ -459,7 +460,7 @@ export function TripCard({
             </div>
 
             {/* +30m / +60m / +90m Fog Forecast Strip */}
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[10px]">
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[10px] tabular-nums">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-bold text-slate-700">
                   <Eye className="h-3 w-3 text-[#4F46E5]" />

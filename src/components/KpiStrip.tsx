@@ -58,6 +58,7 @@ export function KpiStrip({ trips, onOpenAlertLog }: KpiStripProps) {
   return (
     <section
       aria-label="Command board key metrics"
+      aria-live="polite"
       className="grid grid-cols-2 gap-3 lg:grid-cols-4"
     >
       {/* KPI 1 */}
@@ -92,7 +93,7 @@ export function KpiStrip({ trips, onOpenAlertLog }: KpiStripProps) {
           <span className="font-mono text-2xl font-bold tabular-nums">
             {String(atRiskCount).padStart(2, "0")}
           </span>
-          <span className="font-mono text-[11px] text-slate-600">
+          <span className="font-mono text-[11px] tabular-nums text-slate-600">
             <span className="font-semibold text-[#DC2626]">{missCount} MISS</span>
             {" · "}
             <span className="font-semibold text-[#D97706]">{watchCount} WATCH</span>
