@@ -533,7 +533,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
   }
 
   return (
-    <div className="min-h-screen fog-atmosphere-bg">
+    <div className="min-h-screen overflow-x-hidden fog-atmosphere-bg">
       <TopBar
         mode={snapshot.mode}
         region={snapshot.region}
@@ -548,7 +548,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         onOpenWebhook={() => setWebhookModalOpen(true)}
       />
 
-      <main className="mx-auto max-w-[1440px] px-4 py-5 lg:px-8">
+      <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
         {/* Clean Page Header + Passenger / AWS Ops Segmented Toggle */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>

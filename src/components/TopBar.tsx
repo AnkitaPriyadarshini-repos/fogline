@@ -62,8 +62,8 @@ export function TopBar({
 
   return (
     <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0B1220]/95 text-white backdrop-blur-md">
-      <div className="mx-auto max-w-[1440px] px-4 lg:px-8">
-        <div className="flex h-14 items-center justify-between gap-3">
+      <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
+        <div className="flex h-14 min-w-0 items-center justify-between gap-2 sm:gap-3">
           {/* Left: Brand Mark + Compact Pulsing LIVE Pill */}
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
@@ -166,7 +166,7 @@ export function TopBar({
             <button
               type="button"
               onClick={onOpenAddModal}
-              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#4F46E5] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#4338CA] active:scale-[0.98]"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-[#4F46E5] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#4338CA] active:scale-[0.98]"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Add Trip</span>

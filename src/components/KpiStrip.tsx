@@ -74,7 +74,7 @@ export function KpiStrip({ trips, onOpenAlertLog }: KpiStripProps) {
             {String(totalMonitored).padStart(2, "0")}
           </span>
           <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
-            LIVE MONITORED
+            MONITORED
           </span>
         </div>
       </div>
