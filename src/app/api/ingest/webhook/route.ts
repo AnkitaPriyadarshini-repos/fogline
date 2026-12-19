@@ -1,0 +1,79 @@
+import { NextResponse } from "next/server";
+import { getStoreSnapshot, ingestExternalWebhook } from "@/lib/store";
+import type { IngestionSource } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+interface WebhookBody {
+  trainNo?: string;
+  stationCode?: string;
+  delayMin?: number;
+  visibilityMeters?: number;
+  source?: string;
+}
+
+const ALLOWED_SOURCES = new Set<IngestionSource>([
+  "NTES",
+  "RailYatri",
+  "IMD_WEBHOOK",
+]);
+
+export async function POST(request: Request) {
+  try {
+    const body = (await request.json()) as WebhookBody;
+
+    if (
+      !body.trainNo ||
+      !body.stationCode ||
+      typeof body.delayMin !== "number" ||
+      Number.isNaN(body.delayMin)
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "trainNo, stationCode, and numeric delayMin are required for webhook ingestion.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const source: IngestionSource =
+      body.source && ALLOWED_SOURCES.has(body.source as IngestionSource)
+        ? (body.source as IngestionSource)
+        : "NTES";
+
+    const result = await ingestExternalWebhook({
+      trainNo: body.trainNo,
+      stationCode: body.stationCode,
+      delayMin: body.delayMin,
+      visibilityMeters:
+        typeof body.visibilityMeters === "number" &&
+        !Number.isNaN(body.visibilityMeters)
+          ? body.visibilityMeters
+          : undefined,
+      source,
+    });
+
+    const snapshot = await getStoreSnapshot();
+
+    return NextResponse.json(
+      {
+        ok: true,
+        source: result.source,
+        mode: result.mode,
+        matchedTripId: result.trip.id,
+        trip: result.trip,
+        alertEntry: result.alertEntry,
+        snapshot,
+      },
+      { status: 200 }
+    );
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Webhook ingestion failed";
+    const status = message.includes("No monitored corridor matched")
+      ? 404
+      : 500;
+    return NextResponse.json({ error: message }, { status });
+  }
+}

@@ -106,5 +106,8 @@ export const AWS_SOURCE_BADGE_STYLES: Record<string, string> = {
   Lambda: "border-[#F59E0B]/40 bg-[#FFFBEB] text-[#B45309]",
   DynamoDB: "border-[#F59E0B]/40 bg-[#FFFBEB] text-[#B45309]",
   SNS: "border-[#F59E0B]/40 bg-[#FFFBEB] text-[#B45309]",
+  NTES: "border-indigo-200 bg-indigo-50 text-indigo-700",
+  RailYatri: "border-sky-200 bg-sky-50 text-sky-700",
+  IMD_WEBHOOK: "border-amber-300 bg-amber-50 text-amber-800",
   Simulator: "border-slate-200 bg-slate-100 text-slate-700",
 };

@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
+  Webhook,
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -31,6 +32,7 @@ interface TopBarProps {
   onOpenAddModal: () => void;
   onOpenAlertLog: () => void;
   onOpenArchitecture: () => void;
+  onOpenWebhook: () => void;
 }
 
 const FILTER_LABELS: Array<{ key: FilterOption; label: string; dotClass: string }> = [
@@ -66,6 +68,7 @@ export function TopBar({
   onOpenAddModal,
   onOpenAlertLog,
   onOpenArchitecture,
+  onOpenWebhook,
 }: TopBarProps) {
   const isAwsLive = mode === "AWS LIVE";
   const [nowMs, setNowMs] = useState<number>(() => Date.parse(lastPolledAt) || 0);
@@ -154,6 +157,15 @@ export function TopBar({
               >
                 <Layers className="h-3.5 w-3.5 text-emerald-300" />
                 <span>Architecture</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenWebhook}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 font-mono text-xs font-medium text-white backdrop-blur transition-all hover:border-indigo-400/50 hover:bg-white/15 active:scale-[0.98]"
+              >
+                <Webhook className="h-3.5 w-3.5 text-indigo-300" />
+                <span>Webhook Sim</span>
               </button>
 
               <button

@@ -17,6 +17,7 @@ import { KpiStrip } from "./KpiStrip";
 import { RiskBreakdown } from "./RiskBreakdown";
 import { TopBar, type FilterOption } from "./TopBar";
 import { TripCard } from "./TripCard";
+import { WebhookModal, type WebhookPayload } from "./WebhookModal";
 
 interface CommandBoardProps {
   initialSnapshot: StoreSnapshot;
@@ -44,6 +45,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
   const [alertLogOpen, setAlertLogOpen] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [archModalOpen, setArchModalOpen] = useState(false);
+  const [webhookModalOpen, setWebhookModalOpen] = useState(false);
   const [toast, setToast] = useState<StatusToast | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
@@ -233,6 +235,49 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
     }
   }
 
+  async function handleWebhookIngest(payload: WebhookPayload) {
+    setErrorBanner(null);
+    const response = await fetch("/api/ingest/webhook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    const data = (await response.json()) as {
+      error?: string;
+      source?: string;
+      trip?: TripRecord;
+      snapshot?: StoreSnapshot;
+      alertEntry?: AlertDispatchRecord | null;
+    };
+
+    if (!response.ok || !data.snapshot || !data.trip) {
+      throw new Error(data.error || "Webhook ingestion failed");
+    }
+
+    setSnapshot(data.snapshot);
+    if (data.alertEntry) {
+      setToast({
+        id: data.alertEntry.id,
+        kind: "ALERT",
+        title: data.alertEntry.suppressed
+          ? `${data.source ?? "WEBHOOK"} · SNS DEDUPLICATED`
+          : `${data.source ?? "WEBHOOK"} → ${data.alertEntry.transport} DISPATCHED`,
+        subtitle: `${data.alertEntry.corridorLabel} · ${data.alertEntry.recipientEmail}`,
+        detail: data.alertEntry.reason,
+        alertEntry: data.alertEntry,
+      });
+    } else {
+      setToast({
+        id: `wh-${Date.now()}`,
+        kind: "INFO",
+        title: `${data.source ?? payload.source} TELEMETRY INGESTED`,
+        subtitle: `${data.trip.corridorLabel} → ${data.trip.evaluation.status}`,
+        detail: `Train ${payload.trainNo} @ ${payload.stationCode}: +${payload.delayMin}m delay (${payload.visibilityMeters}m vis)`,
+      });
+    }
+  }
+
   return (
     <div className="min-h-screen fog-atmosphere-bg">
       <TopBar
@@ -250,6 +295,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         onOpenAddModal={() => setAddModalOpen(true)}
         onOpenAlertLog={() => setAlertLogOpen(true)}
         onOpenArchitecture={() => setArchModalOpen(true)}
+        onOpenWebhook={() => setWebhookModalOpen(true)}
       />
 
       <main className="mx-auto max-w-[1440px] px-4 py-4 lg:px-8">
@@ -458,6 +504,13 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
         isPolling={isPolling}
         onPollAll={handlePollAll}
         onClose={() => setArchModalOpen(false)}
+      />
+
+      {/* Live NTES / RailYatri Webhook Simulator Modal */}
+      <WebhookModal
+        open={webhookModalOpen}
+        onClose={() => setWebhookModalOpen(false)}
+        onSubmitWebhook={handleWebhookIngest}
       />
     </div>
   );

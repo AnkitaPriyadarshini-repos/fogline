@@ -34,32 +34,44 @@ During December–January dense fog across North and East India (`CNB`, `MB`, `L
 
 ---
 
+## Roadmap & Implemented Capabilities
+
+- **Live NTES / RailYatri / IMD Webhook Ingestion (`POST /api/ingest/webhook`):** Ingests external train delay & visibility telemetry (`{ trainNo, stationCode, delayMin, visibilityMeters, source }`), matches the live corridor in DynamoDB `FoglineTrips`, runs deduplicated risk & SNS evaluation, and tags the audit trail with `NTES`, `RailYatri`, or `IMD_WEBHOOK`. Includes a one-click **Webhook Sim** modal in the header.
+- **Regional Multi-Channel Alerts (Email / SMS / WhatsApp):** Alert Dispatch Drawer lets operators preview localized `MISS_LIKELY` alerts in **English**, **हिन्दी (Hindi)**, and **ଓଡ଼ିଆ (Odia)** across **Email (AWS SNS)**, **SMS**, and **WhatsApp** while live email dispatches continue via Amazon SNS (`fogline-alerts`).
+- **Fog-Persistence Forecasting (`src/lib/fog-forecast.ts`):** Layers simulated IMD visibility readings (`50m` dense, `150m` moderate, `400m` light) over historical Dec–Jan corridor volatility (`MB`, `CNB`, `HWH`) to display `+30m / +60m / +90m` projected delays and an escalation window directly on every corridor card.
+- **One-Click PNR / SMS Auto-Import (`POST /api/trips/parse-pnr`):** Parses pasted IRCTC PNR SMS booking text to extract two-leg train numbers, station codes, IST schedules, and recommended transfer buffers directly inside the `+ Add Trip` modal.
+
+---
+
 ## AWS Event-Driven Architecture
 
 ```text
-+--------------------+      HTTPS      +---------------------------+
-|  Next.js App       | <-------------> |  Next.js API Routes       |
-|  (AWS Amplify SSR) |                 |  GET/POST /api/trips      |
-+--------------------+                 |  POST     /api/simulate   |
-                                       |  POST     /api/poll       |
-                                       +-------------+-------------+
-                                                     |
-                                                     v
-+--------------------+     5m Cron     +-------------+-------------+     Publish     +-------------------+
-|  Amazon            | --------------> |  AWS Lambda               | --------------> |  Amazon SNS       |
-|  EventBridge       |  (or /api/poll) |  risk-evaluator           |   (Deduped)     |  fogline-alerts   |
-+--------------------+                 +-------------+-------------+                 +-------------------+
-                                                     |
-                                                     v
-                                       +-------------+-------------+
-                                       |  Amazon DynamoDB          |
-                                       |  FoglineTrips             |
-                                       +---------------------------+
++--------------------+      HTTPS      +--------------------------------+
+|  Next.js App       | <-------------> |  Next.js API Routes            |
+|  (AWS Amplify SSR) |                 |  GET/POST /api/trips           |
++--------------------+                 |  POST     /api/trips/parse-pnr |
+                                       |  POST     /api/simulate        |
++--------------------+   Webhook JSON  |  POST     /api/poll            |
+|  NTES / RailYatri  | --------------> |  POST     /api/ingest/webhook  |
+|  / IMD Telemetry   |                 +---------------+----------------+
++--------------------+                                 |
+                                                       v
++--------------------+     5m Cron     +---------------+----------------+     Publish     +-------------------+
+|  Amazon            | --------------> |  AWS Lambda                    | --------------> |  Amazon SNS       |
+|  EventBridge       |  (or /api/poll) |  risk-evaluator                |   (Deduped)     |  fogline-alerts   |
++--------------------+                 +---------------+----------------+                 +-------------------+
+                                                       |
+                                                       v
+                                       +---------------+----------------+
+                                       |  Amazon DynamoDB               |
+                                       |  FoglineTrips                  |
+                                       +--------------------------------+
 ```
 
 ```mermaid
 flowchart LR
-    UI["Next.js Console (Amplify)"] --> API["API Routes (/api/trips, /api/simulate, /api/poll)"]
+    UI["Next.js Console (Amplify)"] --> API["API Routes (/api/trips, /parse-pnr, /simulate, /poll, /ingest/webhook)"]
+    WH["NTES / RailYatri / IMD Webhook"] --> API
     API --> DDB[("DynamoDB: FoglineTrips")]
     EB["EventBridge Rule (rate: 5 minutes)"] --> LAMBDA["Lambda: risk-evaluator"]
     API -.->|"Simulation & Manual Poll"| LAMBDA

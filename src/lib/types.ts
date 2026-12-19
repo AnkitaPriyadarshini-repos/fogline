@@ -47,10 +47,18 @@ export interface AlertDispatchRecord {
   suppressed: boolean;
 }
 
+export type IngestionSource = "NTES" | "RailYatri" | "IMD_WEBHOOK";
+
 export interface AuditEvent {
   id: string;
   timestamp: string;
-  source: "EventBridge" | "Lambda" | "DynamoDB" | "SNS" | "Simulator";
+  source:
+    | "EventBridge"
+    | "Lambda"
+    | "DynamoDB"
+    | "SNS"
+    | "Simulator"
+    | IngestionSource;
   action: string;
   detail: string;
   status: "OK" | "ALERT" | "SUPPRESSED";
@@ -82,6 +90,7 @@ export interface TripRecord {
   personalBufferMin: number;
   baselineDelayMin: number;
   currentDelayMin: number;
+  visibilityMeters?: number;
   alertEmail: string;
   lastAlertAt: string | null;
   lastAlertDelayMin: number | null;

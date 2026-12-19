@@ -23,6 +23,7 @@ import type {
   BackendMode,
   CreateTripInput,
   FallbackTrain,
+  IngestionSource,
   StoreSnapshot,
   TripRecord,
 } from "./types";
@@ -761,5 +762,199 @@ export async function pollAllViaEventBridge(): Promise<{
     },
     polledCount: updatedTrips.length,
     suppressedCount,
+  };
+}
+
+export interface WebhookIngestInput {
+  trainNo: string;
+  stationCode: string;
+  delayMin: number;
+  visibilityMeters?: number;
+  source?: IngestionSource;
+}
+
+export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<{
+  trip: TripRecord;
+  alertEntry: AlertDispatchRecord | null;
+  mode: BackendMode;
+  source: IngestionSource;
+}> {
+  const aws = resolveAwsConfig();
+  const mem = getMemoryStore();
+  const nowIso = new Date().toISOString();
+  const source: IngestionSource = input.source ?? "NTES";
+  const normalizedTrain = input.trainNo.trim();
+  const normalizedStation = input.stationCode.trim().toUpperCase();
+  const nextDelayMin = Math.max(0, Math.round(input.delayMin));
+
+  function buildUpdatedTrip(
+    target: TripRecord,
+    transport: "AWS SNS" | "SIMULATION SNS"
+  ): {
+    updatedTrip: TripRecord;
+    alertEntry: AlertDispatchRecord | null;
+    shouldPublishSns: boolean;
+  } {
+    const previousStatus = target.evaluation.status;
+    const evaluation = evaluateTripRisk(target, nextDelayMin);
+    const decision = evaluateAlertDeduplication({
+      tripId: target.id,
+      previousStatus,
+      nextStatus: evaluation.status,
+      currentDelayMin: nextDelayMin,
+      lastAlertDelayMin: target.lastAlertDelayMin,
+      lastAlertAt: target.lastAlertAt,
+    });
+
+    const visLabel =
+      typeof input.visibilityMeters === "number"
+        ? `, ${Math.round(input.visibilityMeters)}m visibility`
+        : "";
+
+    const newEvents: AuditEvent[] = [
+      {
+        id: `evt-webhook-${source.toLowerCase()}-${Date.now()}`,
+        timestamp: nowIso,
+        source,
+        action: `${source} Telemetry Ingest`,
+        detail: `Train ${normalizedTrain} @ ${normalizedStation} reported +${nextDelayMin}m delay${visLabel} -> ${evaluation.status} (netMargin=${evaluation.netMarginMin}m)`,
+        status: evaluation.status === "MISS_LIKELY" ? "ALERT" : "OK",
+      },
+    ];
+
+    let alertEntry: AlertDispatchRecord | null = null;
+    if (evaluation.status === "MISS_LIKELY" || previousStatus === "MISS_LIKELY") {
+      alertEntry = buildSnsAlertPayload({
+        trip: target,
+        evaluation,
+        decision,
+        previousStatus,
+        transport,
+        nowIso,
+      });
+
+      newEvents.unshift({
+        id: `evt-sns-wh-${Date.now() + 1}`,
+        timestamp: nowIso,
+        source: "SNS",
+        action: decision.shouldAlert
+          ? "Published fogline-alerts"
+          : "Alert Deduplicated",
+        detail: decision.reason,
+        status: decision.shouldAlert ? "ALERT" : "SUPPRESSED",
+      });
+    }
+
+    const updatedTrip: TripRecord = {
+      ...target,
+      currentDelayMin: nextDelayMin,
+      visibilityMeters:
+        typeof input.visibilityMeters === "number"
+          ? Math.max(10, Math.round(input.visibilityMeters))
+          : target.visibilityMeters,
+      lastAlertAt: decision.shouldAlert ? nowIso : target.lastAlertAt,
+      lastAlertDelayMin: decision.shouldAlert
+        ? nextDelayMin
+        : target.lastAlertDelayMin,
+      alertCount: decision.shouldAlert
+        ? target.alertCount + 1
+        : target.alertCount,
+      evaluation,
+      auditTrail: [...newEvents, ...target.auditTrail].slice(0, 12),
+      updatedAt: nowIso,
+    };
+
+    return {
+      updatedTrip,
+      alertEntry,
+      shouldPublishSns: Boolean(decision.shouldAlert),
+    };
+  }
+
+  function findMatch(trips: TripRecord[]): TripRecord | undefined {
+    return (
+      trips.find((t) => t.leg1.trainNumber === normalizedTrain) ??
+      trips.find(
+        (t) =>
+          t.leg1.toCode === normalizedStation ||
+          t.leg1.fromCode === normalizedStation
+      )
+    );
+  }
+
+  if (aws.tableName && hasUsableAwsCredentials()) {
+    try {
+      const client = createDocClient(aws.region);
+      const scan = await client.send(
+        new ScanCommand({ TableName: aws.tableName })
+      );
+      const items = (scan.Items ?? []) as TripRecord[];
+      const target = findMatch(items);
+      if (!target) {
+        throw new Error(
+          `No monitored corridor matched train ${normalizedTrain} at ${normalizedStation}.`
+        );
+      }
+
+      const { updatedTrip, alertEntry, shouldPublishSns } = buildUpdatedTrip(
+        target,
+        "AWS SNS"
+      );
+
+      await client.send(
+        new PutCommand({ TableName: aws.tableName, Item: updatedTrip })
+      );
+
+      if (shouldPublishSns && alertEntry && aws.topicArn) {
+        const sns = new SNSClient({ region: aws.region });
+        await sns.send(
+          new PublishCommand({
+            TopicArn: aws.topicArn,
+            Subject: alertEntry.subject.slice(0, 100),
+            Message: alertEntry.bodyPreview,
+          })
+        );
+      }
+
+      if (alertEntry) {
+        mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
+      }
+      mem.trips = items.map((t) => (t.id === updatedTrip.id ? updatedTrip : t));
+      mem.lastPolledAt = nowIso;
+
+      return { trip: updatedTrip, alertEntry, mode: "AWS LIVE", source };
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message.startsWith("No monitored corridor matched")
+      ) {
+        throw error;
+      }
+      console.warn(
+        "[fogline/store] AWS webhook ingest fallback to memory:",
+        error instanceof Error ? error.message : String(error)
+      );
+    }
+  }
+
+  const target = findMatch(mem.trips);
+  if (!target) {
+    throw new Error(
+      `No monitored corridor matched train ${normalizedTrain} at ${normalizedStation}.`
+    );
+  }
+
+  const { updatedTrip, alertEntry } = buildUpdatedTrip(target, "SIMULATION SNS");
+  mem.trips = mem.trips.map((t) => (t.id === updatedTrip.id ? updatedTrip : t));
+  if (alertEntry) {
+    mem.alertLog = [alertEntry, ...mem.alertLog].slice(0, 25);
+  }
+  mem.lastPolledAt = nowIso;
+
+  return {
+    trip: updatedTrip,
+    alertEntry,
+    mode: "SIMULATION FALLBACK",
+    source,
   };
 }

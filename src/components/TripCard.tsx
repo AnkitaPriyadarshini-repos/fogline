@@ -7,11 +7,13 @@ import {
   Calculator,
   CheckCircle2,
   CloudFog,
+  Eye,
   RotateCcw,
   ShieldAlert,
   TrainFront,
   Zap,
 } from "lucide-react";
+import { forecastCorridorFog } from "@/lib/fog-forecast";
 import {
   formatFogSeverityLabel,
   formatIstDateTime,
@@ -49,6 +51,14 @@ export function TripCard({
   const { evaluation } = trip;
   const style = STATUS_STYLES[evaluation.status];
   const isDelayed = trip.currentDelayMin > 0;
+  const forecast = forecastCorridorFog({
+    transferCode: trip.leg1.toCode,
+    fogCorridorLevel: trip.fogCorridorLevel,
+    fogSeverityMultiplier: trip.fogSeverityMultiplier,
+    currentDelayMin: trip.currentDelayMin,
+    netMarginMin: evaluation.netMarginMin,
+    visibilityMeters: trip.visibilityMeters,
+  });
 
   // Buffer gap bar proportions for the visual timeline strip
   const requiredBufferMin = trip.stationTransferMin + trip.personalBufferMin;
@@ -364,6 +374,44 @@ export function TripCard({
                   title={`Remaining effective buffer: ${evaluation.effectiveBufferMin}m`}
                 />
               )}
+            </div>
+
+            {/* +30m / +60m / +90m Fog-Persistence Forecast Micro-Strip */}
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[10px]">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-bold text-slate-700">
+                  <Eye className="h-3 w-3 text-[#4F46E5]" />
+                  IMD VIS {forecast.visibilityMeters}m
+                </span>
+                <span className="font-semibold text-slate-600">
+                  FOG FORECAST:
+                </span>
+                <span className="text-[#0F172A]">
+                  +30m → <strong>+{forecast.projectedDelayAt30m}m</strong>
+                </span>
+                <span className="text-slate-400">·</span>
+                <span className="text-[#0F172A]">
+                  +60m → <strong>+{forecast.projectedDelayAt60m}m</strong>
+                </span>
+                <span className="text-slate-400">·</span>
+                <span className="text-[#0F172A]">
+                  +90m → <strong>+{forecast.projectedDelayAt90m}m</strong>
+                </span>
+              </div>
+
+              <span
+                className={`rounded px-1.5 py-0.5 font-bold ${
+                  forecast.riskEscalationWindow === "ALREADY_MISS_LIKELY" ||
+                  forecast.riskEscalationWindow === "< 30m"
+                    ? "bg-red-50 text-[#DC2626]"
+                    : forecast.riskEscalationWindow === "30m – 60m" ||
+                        forecast.riskEscalationWindow === "60m – 90m"
+                      ? "bg-amber-50 text-[#D97706]"
+                      : "bg-emerald-50 text-[#059669]"
+                }`}
+              >
+                ESCALATION: {forecast.riskEscalationWindow}
+              </span>
             </div>
           </div>
         </div>
