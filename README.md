@@ -31,13 +31,14 @@
 +--------------------+     5m Cron     +-----------------+------------------+     Publish     +-------------------+
 |  Amazon            | --------------> |  AWS Lambda                        | --------------> |  Amazon SNS       |
 |  EventBridge       |  (or /api/poll) |  risk-evaluator                    |   (Deduped)     |  fogline-alerts   |
-+--------------------+                 +-----------------+------------------+                 +-------------------+
-                                                         |
-                                                         v
-                                       +-----------------+------------------+
-                                       |  Amazon DynamoDB                   |
-                                       |  FoglineTrips (trips + dedupe lock)|
-                                       +------------------------------------+
++--------------------+                 +--------+--------+------------------+                 +---------+---------+
+                                                |        |                                              ^
+                                    Retries=2 / |        | Read / Write                                 |
+                                    DLQ Target  v        v                                              |
++--------------------+                 +--------+--------+------------------+   CloudWatch Alarms       |
+|  SQS Dead-Letter   | <-------------- |  Amazon DynamoDB                   | --------------------------+
+|  fogline-evaluator |                 |  FoglineTrips (trips + dedupe lock)| (stale evals & DLQ depth)
++--------------------+                 +------------------------------------+
 ```
 
 ```mermaid
@@ -56,20 +57,26 @@ flowchart LR
 ---
 
 ### Judges' Fast Verification (`ap-southeast-2`)
+> **Region Rationale (`ap-southeast-2` vs. `ap-south-1`):** Sandbox resources run in `ap-southeast-2` (Sydney) where the Amplify Gen 2 stack was provisioned; production Indian deployment targets `ap-south-1` (Mumbai) for Indian data residency and lower regional latency, with Email / Push / WhatsApp notifications where Indian SMS requires TRAI DLT registration.
 
 ```bash
 # 1. Verify safe health check & AWS LIVE DynamoDB state (no ARNs, account IDs, or emails leaked)
 curl -s https://main.dy3m6l0h1cobn.amplifyapp.com/api/health
 curl -s https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips
 
-# 2. Fail-closed HMAC-SHA256 verification test on POST /api/webhook
-BODY='{"trainNo":"12278","stationCode":"HWH","delayMin":55,"visibilityMeters":65,"source":"NTES"}'
-# Expect 401 Unauthorized (unset WEBHOOK_SECRET or missing/bad X-Fogline-Signature):
-curl -i -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/webhook \
+# 2. Trigger live AWS simulation (+45m fog delay on BBS -> HWH -> NDLS -> returns 200 OK, ExecutionTrace & real SNS MessageId)
+curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/simulate \
   -H "Content-Type: application/json" \
-  -H "X-Fogline-Signature: sha256=invalid" \
-  -d "$BODY"
-# Expect 200 OK (once WEBHOOK_SECRET is set in Amplify Console env vars + valid signature):
+  -d '{"tripId":"trip-bbs-hwh-ndls","deltaMin":45}'
+
+# Reset BBS corridor cleanly afterward:
+curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/simulate \
+  -H "Content-Type: application/json" \
+  -d '{"tripId":"trip-bbs-hwh-ndls","reset":true}'
+
+# 2b. Fail-closed HMAC-SHA256 webhook verification on POST /api/webhook
+# Unsigned requests ALWAYS fail closed with 401 Unauthorized; with WEBHOOK_SECRET configured in Amplify:
+BODY='{"trainNo":"12278","stationCode":"HWH","delayMin":55,"visibilityMeters":65,"source":"NTES"}'
 SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" | awk '{print $NF}')
 curl -i -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/webhook \
   -H "Content-Type: application/json" \
@@ -79,17 +86,18 @@ curl -i -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/webhook \
 # 3. Booking-text parser (two-leg sample format)
 curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips/parse-pnr \
   -H "Content-Type: application/json" \
-  -d '{"text":"IRCTC PNR:2419857310 | Leg1: 12393 Sampoorna Kranti PNBE-CNB Dep 19-Dec 19:25 Arr 20-Dec 02:20 | Leg2: 12003 Swarna Shatabdi CNB-NDLS Dep 20-Dec 03:35 Arr 20-Dec 09:40"}'
+  -d '{"text":"IRCTC PNR:2419857310 | Leg1: 12393 Sampoorna Kranti PNBE-CNB Dep 19-Dec 19:25 Arr 20-Dec 02:20 | Leg2: 12033 Kanpur Shatabdi CNB-NDLS Dep 20-Dec 06:00 Arr 20-Dec 11:20"}'
 ```
 
 #### AWS Proof & Test Summary
 | Component | Live Resource / Verification | Status |
 | :--- | :--- | :--- |
-| **Amplify SSR (`WEB_COMPUTE`)** | `dy3m6l0h1cobn` (`ap-southeast-2`, `main` branch) | Live (`AWS LIVE`) |
+| **Amplify SSR (`WEB_COMPUTE`)** | `dy3m6l0h1cobn` (`ap-southeast-2`, `main` branch, `WEBHOOK_SECRET` set) | Live (`AWS LIVE`) |
 | **Amazon DynamoDB** | `FoglineTrips` (`PAY_PER_REQUEST`, seeded trips + conditional dedupe locks) | Verified |
-| **AWS Lambda** | `risk-evaluator` (`amplify-dy3m6l0h1cobn-mai-riskevaluatorlambdaFAB0A-sk7zzjnC7Sd2`) | Verified |
-| **Amazon EventBridge** | `fogline-5min-fog-poll` (`rate(5 minutes)`, `ENABLED`) | Verified |
-| **Amazon SNS** | `fogline-alerts` (deduplicated transitions & ≥30m escalations) | Verified & Subscribed |
+| **AWS Lambda** | `risk-evaluator` (invoked by EventBridge & console, updates `lastEvaluatedAt`) | Verified |
+| **Amazon EventBridge + SQS DLQ** | `fogline-5min-fog-poll` (`rate(5 minutes)`) → `fogline-evaluator-dlq` (2 retries, 14d DLQ) | Verified |
+| **CloudWatch Alarms** | `fogline-stale-evaluations` (15m zero-invocation alarm) & `fogline-evaluator-dlq-depth` | Configured |
+| **Amazon SNS** | `fogline-alerts` (real `MessageId` receipts, deduplicated transitions & ≥30m escalations) | Verified & Subscribed |
 | **Least-Privilege IAM** | `FoglineAmplifyComputeRole` (`FoglineSSRPolicy` scoped to table, Lambda, topic) | Attached |
 | **Unit Tests (`Vitest`)** | `risk-engine` (11), `fog-forecast` (5), `fog-weather` (4), `webhook-auth` (3), `dedupe-lock` (2), `pnr-parser` (2), `ics-export` (2) | **29 / 29 Passing** |
 
@@ -121,7 +129,7 @@ curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips/parse-pnr \
 - **Production Next Steps:**
   - **Residency & Auth:** Migrate stack to `ap-south-1` (Mumbai) with Amazon Cognito per-user trip authorization.
   - **DynamoDB Scale:** Enable DynamoDB **TTL on `expiresAt`** (for automatic alert-lock expiry) and **GSI / Query partitioning** instead of table `Scan` operations at high scale.
-  - **Edge Protection & Observability:** Add API Gateway per-client throttling, SQS Dead-Letter Queue (DLQ) for failed async Lambda/SNS deliveries, and CloudWatch Alarms on error/DLQ metrics.
+  - **Observability:** CloudWatch Alarms (`fogline-stale-evaluations` & `fogline-evaluator-dlq-depth`) + SQS DLQ (`fogline-evaluator-dlq`) are deployed in `amplify/backend.ts`.
 
 ---
 

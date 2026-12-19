@@ -16,7 +16,27 @@ export interface WebhookPayload {
 interface WebhookModalProps {
   open: boolean;
   onClose: () => void;
-  onSubmitWebhook: (payload: WebhookPayload) => Promise<void>;
+  onSubmitWebhook: (
+    rawBody: string,
+    payload: WebhookPayload,
+    signatureHeader?: string
+  ) => Promise<void>;
+}
+
+async function signBodyHexBrowser(rawBody: string, secret: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await window.crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await window.crypto.subtle.sign("HMAC", key, enc.encode(rawBody));
+  const hex = Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return `sha256=${hex}`;
 }
 
 const PRESETS: Array<{ label: string; payload: WebhookPayload }> = [
@@ -58,6 +78,7 @@ export function WebhookModal({
   onSubmitWebhook,
 }: WebhookModalProps) {
   const [payload, setPayload] = useState<WebhookPayload>(PRESETS[0].payload);
+  const [signingSecret, setSigningSecret] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -75,7 +96,11 @@ export function WebhookModal({
     setSending(true);
     setError(null);
     try {
-      await onSubmitWebhook(payload);
+      const rawBody = JSON.stringify(payload);
+      const signatureHeader = signingSecret.trim()
+        ? await signBodyHexBrowser(rawBody, signingSecret.trim())
+        : undefined;
+      await onSubmitWebhook(rawBody, payload, signatureHeader);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Webhook ingest failed");
@@ -243,11 +268,26 @@ export function WebhookModal({
                 </label>
               </div>
 
+              <label className="block">
+                <span className="font-mono text-[10px] uppercase text-slate-600">
+                  WEBHOOK_SECRET (optional — leave blank to test 401 fail-closed rejection)
+                </span>
+                <input
+                  type="password"
+                  value={signingSecret}
+                  onChange={(e) => setSigningSecret(e.target.value)}
+                  placeholder="Enter WEBHOOK_SECRET to sign X-Fogline-Signature via SHA-256"
+                  className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 font-mono text-xs text-[#0F172A] placeholder:text-slate-400"
+                />
+              </label>
+
               <div className="rounded-xl border border-[#E2E8F0] bg-[#0B1220] p-3 font-mono text-[11px] text-slate-200">
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-slate-400">
                   <span>JSON Webhook Payload Preview</span>
                   <span className="text-amber-300">
-                    X-Fogline-Signature: HMAC-SHA256 ready
+                    {signingSecret.trim()
+                      ? "X-Fogline-Signature: will sign HMAC-SHA256"
+                      : "Unsigned (expects 401 Unauthorized)"}
                   </span>
                 </div>
                 <pre className="overflow-x-auto text-emerald-300">
@@ -257,19 +297,8 @@ export function WebhookModal({
                   Endpoint: <code className="text-slate-200">POST /api/webhook</code>{" "}
                   (alias <code className="text-slate-200">/api/ingest/webhook</code>) ·{" "}
                   <strong className="text-rose-300">Fail-closed (401 Unauthorized)</strong>{" "}
-                  unless <code className="text-slate-200">WEBHOOK_SECRET</code> is set and
-                  verified via <code className="text-slate-200">crypto.timingSafeEqual</code>.
-                </div>
-                <div className="mt-2 space-y-1 border-t border-white/10 pt-2 text-[10px] text-slate-300">
-                  <div className="font-semibold text-white">
-                    Verify 401 vs 200 (when WEBHOOK_SECRET is set):
-                  </div>
-                  <div className="truncate text-rose-300">
-                    # 401 Unauthorized: curl -i -X POST /api/webhook -H &quot;X-Fogline-Signature: bad&quot; -d ...
-                  </div>
-                  <div className="truncate text-emerald-300">
-                    # 200 OK: SIG=$(printf &apos;%s&apos; &quot;$BODY&quot; | openssl dgst -sha256 -hmac &quot;$WEBHOOK_SECRET&quot; | awk &apos;&#123;print $NF&#125;&apos;)
-                  </div>
+                  unless <code className="text-slate-200">WEBHOOK_SECRET</code> matches{" "}
+                  <code className="text-slate-200">X-Fogline-Signature</code>.
                 </div>
               </div>
 
@@ -287,7 +316,11 @@ export function WebhookModal({
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#4F46E5] px-4 py-1.5 font-mono text-xs font-semibold text-white shadow-sm hover:bg-[#4338CA] disabled:opacity-50"
                 >
                   <Send className="h-3.5 w-3.5" />
-                  {sending ? "Ingesting..." : "Fire Live Webhook"}
+                  {sending
+                    ? "Sending..."
+                    : signingSecret.trim()
+                      ? "Fire Signed Webhook"
+                      : "Test Fail-Closed (401)"}
                 </button>
               </div>
             </form>

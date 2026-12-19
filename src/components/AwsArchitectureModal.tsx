@@ -363,18 +363,28 @@ export function AwsArchitectureModal({
                   </div>
                   <div className="rounded-lg border border-[#C7D2FE] bg-white p-2.5 text-slate-700">
                     <strong className="text-[#0F172A]">
-                      SQS DLQ &amp; Least Privilege:
+                      SQS DLQ &amp; Conditional Locks (Deployed):
                     </strong>{" "}
-                    Conditional DynamoDB dedupe locks + scoped IAM active; add
-                    SQS Dead-Letter Queue (DLQ) for failed async deliveries.
+                    EventBridge failed targets route to{" "}
+                    <code className="font-mono text-[11px]">
+                      fogline-evaluator-dlq
+                    </code>{" "}
+                    (2 retries, 14d retention) alongside conditional DynamoDB
+                    dedupe locks &amp; scoped IAM.
                   </div>
                   <div className="rounded-lg border border-[#C7D2FE] bg-white p-2.5 text-slate-700">
                     <strong className="text-[#0F172A]">
-                      Observability &amp; Cost:
+                      CloudWatch Stale Alarms (Deployed) &amp; Cost:
                     </strong>{" "}
-                    CloudWatch alarms on Lambda/DLQ/SNS errors;{" "}
-                    <strong>approx. $0.85–$1.50 / month</strong> per 1,000
-                    monitored trips.
+                    <code className="font-mono text-[11px]">
+                      fogline-stale-evaluations
+                    </code>{" "}
+                    (15m missing invocations) &amp;{" "}
+                    <code className="font-mono text-[11px]">
+                      fogline-evaluator-dlq-depth
+                    </code>{" "}
+                    alert SNS; <strong>approx. $0.85–$1.50 / mo</strong> per
+                    1,000 trips.
                   </div>
                 </div>
               </div>

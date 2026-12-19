@@ -53,7 +53,7 @@ const MONTHS: Record<string, number> = {
 };
 
 export const SAMPLE_IRCTC_PNR_SMS =
-  "IRCTC PNR:2419857310 | Leg1: 12393 Sampoorna Kranti PNBE-CNB Dep 19-Dec 19:25 Arr 20-Dec 02:20 | Leg2: 12003 Swarna Shatabdi CNB-NDLS Dep 20-Dec 03:35 Arr 20-Dec 09:40 | Alert: sandbox-passenger@example.invalid";
+  "IRCTC PNR:2419857310 | Leg1: 12393 Sampoorna Kranti PNBE-CNB Dep 19-Dec 19:25 Arr 20-Dec 02:20 | Leg2: 12033 Kanpur Shatabdi CNB-NDLS Dep 20-Dec 06:00 Arr 20-Dec 11:20 | Alert: sandbox-passenger@example.invalid";
 
 interface ExtractedLeg {
   trainNumber: string;

@@ -1,9 +1,12 @@
 import { defineBackend } from "@aws-amplify/backend";
 import { Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
+import * as cloudwatch_actions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as events from "aws-cdk-lib/aws-events";
 import * as targets from "aws-cdk-lib/aws-events-targets";
 import * as sns from "aws-cdk-lib/aws-sns";
+import * as sqs from "aws-cdk-lib/aws-sqs";
 import { riskEvaluator } from "./functions/risk-evaluator/resource";
 
 const backend = defineBackend({
@@ -38,7 +41,12 @@ alertsTopic.grantPublish(backend.riskEvaluator.resources.lambda);
 backend.riskEvaluator.addEnvironment("FOGLINE_TRIPS_TABLE", tripsTable.tableName);
 backend.riskEvaluator.addEnvironment("FOGLINE_SNS_TOPIC_ARN", alertsTopic.topicArn);
 
-// 4. EventBridge Scheduled Rule in the Lambda's own stack to avoid cross-stack cycles
+// 4. EventBridge Scheduled Rule + SQS Dead-Letter Queue in the Lambda's own stack (avoids cross-stack cycles)
+const evaluatorDlq = new sqs.Queue(functionStack, "FoglineEvaluatorDLQ", {
+  queueName: "fogline-evaluator-dlq",
+  retentionPeriod: Duration.days(14),
+});
+
 const fogPollRule = new events.Rule(
   functionStack,
   "FoglineFiveMinutePollRule",
@@ -51,16 +59,64 @@ const fogPollRule = new events.Rule(
 );
 
 fogPollRule.addTarget(
-  new targets.LambdaFunction(backend.riskEvaluator.resources.lambda)
+  new targets.LambdaFunction(backend.riskEvaluator.resources.lambda, {
+    deadLetterQueue: evaluatorDlq,
+    retryAttempts: 2,
+  })
 );
 
-// 5. Expose custom infrastructure outputs to amplify_outputs.json
+// 5. CloudWatch Alarms for stale evaluations & failed EventBridge deliveries
+const staleEvaluationAlarm = new cloudwatch.Alarm(
+  functionStack,
+  "FoglineStaleEvaluationAlarm",
+  {
+    alarmName: "fogline-stale-evaluations",
+    alarmDescription:
+      "Alarms if risk-evaluator has zero invocations across 3 consecutive 5-minute EventBridge periods (15m stale).",
+    metric: backend.riskEvaluator.resources.lambda.metricInvocations({
+      period: Duration.minutes(5),
+      statistic: "Sum",
+    }),
+    threshold: 1,
+    comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+    evaluationPeriods: 3,
+    treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+  }
+);
+staleEvaluationAlarm.addAlarmAction(
+  new cloudwatch_actions.SnsAction(alertsTopic)
+);
+
+const dlqAlarm = new cloudwatch.Alarm(
+  functionStack,
+  "FoglineEvaluatorDlqAlarm",
+  {
+    alarmName: "fogline-evaluator-dlq-depth",
+    alarmDescription:
+      "Alarms when failed EventBridge evaluations are routed to fogline-evaluator-dlq.",
+    metric: evaluatorDlq.metricApproximateNumberOfMessagesVisible({
+      period: Duration.minutes(5),
+      statistic: "Maximum",
+    }),
+    threshold: 1,
+    comparisonOperator:
+      cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+    evaluationPeriods: 1,
+    treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+  }
+);
+dlqAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(alertsTopic));
+
+// 6. Expose custom infrastructure outputs to amplify_outputs.json
 backend.addOutput({
   custom: {
     foglineTripsTable: tripsTable.tableName,
     foglineAlertsTopicArn: alertsTopic.topicArn,
     riskEvaluatorFunctionName: backend.riskEvaluator.resources.lambda.functionName,
     eventBridgeRuleName: fogPollRule.ruleName,
+    evaluatorDlqName: evaluatorDlq.queueName,
+    staleAlarmName: staleEvaluationAlarm.alarmName,
+    dlqAlarmName: dlqAlarm.alarmName,
     awsRegion: infraStack.region,
   },
 });

@@ -5,7 +5,7 @@ describe("pnr-parser: IRCTC SMS heuristic extraction", () => {
   it("parses multi-leg sample IRCTC PNR SMS into CreateTripInput", () => {
     const result = parsePnrSmsText(SAMPLE_IRCTC_PNR_SMS);
     expect(result.summary.pnr).toBe("2419857310");
-    expect(result.summary.detectedTrains).toEqual(["12393", "12003"]);
+    expect(result.summary.detectedTrains).toEqual(["12393", "12033"]);
     expect(result.parsed.fromCode).toBe("PNBE");
     expect(result.parsed.transferCode).toBe("CNB");
     expect(result.parsed.toCode).toBe("NDLS");

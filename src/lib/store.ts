@@ -235,7 +235,7 @@ function reanchorDemoTrips(
     if (!sched) return trip;
 
     let leg1 = trip.leg1;
-    const leg2 = trip.leg2;
+    let leg2 = trip.leg2;
 
     if (trip.id === "trip-bbs-hwh-ndls" && leg1.trainNumber === "12802") {
       leg1 = {
@@ -243,12 +243,21 @@ function reanchorDemoTrips(
         trainNumber: "12278",
         trainName: "Puri–HWH Shatabdi Exp",
       };
-    } else if (trip.id === "trip-hwh-cnb-ndls" && leg1.trainNumber === "12313") {
-      leg1 = {
-        ...leg1,
-        trainNumber: "12305",
-        trainName: "Howrah–NDLS Rajdhani",
-      };
+    } else if (trip.id === "trip-hwh-cnb-ndls") {
+      if (leg1.trainNumber === "12313") {
+        leg1 = {
+          ...leg1,
+          trainNumber: "12305",
+          trainName: "Howrah–NDLS Rajdhani",
+        };
+      }
+      if (leg2.trainNumber === "12003") {
+        leg2 = {
+          ...leg2,
+          trainNumber: "12033",
+          trainName: "Kanpur–NDLS Shatabdi Exp",
+        };
+      }
     }
 
     const updatedLeg1 = {

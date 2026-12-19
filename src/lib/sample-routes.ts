@@ -67,7 +67,7 @@ export function getSeedScheduleMap(
       leg1Dep: buildRelativeOffsetIstIso(-560, referenceNow),
       leg1Arr: buildRelativeOffsetIstIso(60, referenceNow),
       leg2Dep: buildRelativeOffsetIstIso(155, referenceNow),
-      leg2Arr: buildRelativeOffsetIstIso(525, referenceNow),
+      leg2Arr: buildRelativeOffsetIstIso(475, referenceNow),
       fallbacks: [
         {
           dep: buildRelativeOffsetIstIso(240, referenceNow),
@@ -203,8 +203,8 @@ export function createSeedState(referenceNow: Date = new Date()): {
         platform: "PF-02",
       },
       leg2: {
-        trainNumber: "12003",
-        trainName: "Lucknow Swarna Shatabdi",
+        trainNumber: "12033",
+        trainName: "Kanpur–NDLS Shatabdi Exp",
         fromCode: "CNB",
         fromName: "Kanpur Central",
         toCode: "NDLS",

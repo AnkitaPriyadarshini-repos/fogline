@@ -333,12 +333,23 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
     }
   }
 
-  async function handleWebhookIngest(payload: WebhookPayload) {
+  async function handleWebhookIngest(
+    rawBody: string,
+    payload: WebhookPayload,
+    signatureHeader?: string
+  ) {
     setErrorBanner(null);
-    const response = await fetch("/api/ingest/webhook", {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (signatureHeader) {
+      headers["X-Fogline-Signature"] = signatureHeader;
+    }
+
+    const response = await fetch("/api/webhook", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      headers,
+      body: rawBody,
     });
 
     const data = (await response.json()) as {
@@ -351,7 +362,11 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
     };
 
     if (!response.ok || !data.snapshot || !data.trip) {
-      throw new Error(data.error || "Webhook ingestion failed");
+      throw new Error(
+        data.error
+          ? `HTTP ${response.status}: ${data.error}`
+          : `Webhook rejected (HTTP ${response.status})`
+      );
     }
 
     setSnapshot(data.snapshot);
