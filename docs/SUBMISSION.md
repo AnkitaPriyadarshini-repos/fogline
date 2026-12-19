@@ -18,7 +18,7 @@ Fogline monitors multi-leg separate-ticket rail corridors continuously:
 
 ## AWS Services & Why Each Was Chosen
 - **AWS Amplify Hosting (`WEB_COMPUTE`) & Gen 2:** Hosts Next.js 15 App Router SSR and API routes with least-privilege `FoglineAmplifyComputeRole` IAM permissions.
-- **Amazon DynamoDB (`FoglineTrips`, `PAY_PER_REQUEST`):** Persists trip states, server-side scenario anchor (`config#scenario-anchor`), durable `sentAlerts` receipts (immune to 12-entry `auditTrail` rotation), conditional dedupe locks (`attribute_not_exists(id) OR expiresAt < :nowSec`), and the hourly SNS publish cap (`sns-cap#YYYY-MM-DDTHH`).
+- **Amazon DynamoDB (`FoglineTrips`, `PAY_PER_REQUEST`):** Persists trip states, server-side scenario anchor (`config#scenario-anchor`), durable `sentAlerts` receipts with IST `cycleId` (never erased by re-anchoring and immune to 12-entry `auditTrail` rotation), per-journey-cycle conditional dedupe locks (`attribute_not_exists(id) OR expiresAt < :nowSec`), and the hourly SNS publish cap (`sns-cap#YYYY-MM-DDTHH`).
 - **Amazon EventBridge (`fogline-5min-fog-poll`, `rate(5 minutes)`):** Periodically invokes `risk-evaluator` Lambda across monitored corridors with `retryAttempts: 2` and DLQ fallback.
 - **AWS Lambda (`risk-evaluator`):** Evaluates trips on schedule and manual/webhook triggers, emitting `Fogline/Evaluator MaxTripStalenessSeconds` via CloudWatch EMF logs.
 - **Amazon SQS (`fogline-evaluator-dlq`):** Captures failed EventBridge deliveries and async Lambda `onFailure` invocations (`14d` retention).
@@ -29,13 +29,13 @@ Fogline monitors multi-leg separate-ticket rail corridors continuously:
 
 ## What Is Real vs. Simulated
 - **Real / Live:** AWS Amplify SSR runtime, DynamoDB `FoglineTrips` persistence & conditional locks, Lambda `risk-evaluator` invocations, EventBridge 5m schedule, real Amazon SNS email delivery (`snsMessageId`), SQS DLQ / CloudWatch alarms, and live junction visibility/humidity labeled **`Live now · Open-Meteo`** (CC BY 4.0, 5m cache).
-- **Simulated / Approximate / Scenario:** Train running delays and fog replay (`NTES` has no public API, modeled via signed webhook `POST /api/webhook`); explicit **`Scenario fog event at HH:MM IST (not now)`** labels separate replay times from live weather; deterministic heuristic delay escalation (`fog-forecast.ts`, not ML); corridor fog multipliers (heuristic assumptions awaiting calibration). All 16 seeded and fallback train timetables carry `timetableBasis: "approximate"` (see [docs/TIMETABLES.md](./TIMETABLES.md)), verified against 49 Vitest unit/route tests.
+- **Simulated / Approximate / Scenario:** Train running delays and fog replay (`NTES` has no public API, modeled via signed webhook `POST /api/webhook`); explicit **`Scenario fog event at HH:MM IST (not now)`** labels separate replay times from live weather; deterministic heuristic delay escalation (`fog-forecast.ts`, not ML); corridor fog multipliers (heuristic assumptions awaiting calibration). All 16 seeded and fallback train timetables carry `timetableBasis: "approximate"` (see [docs/TIMETABLES.md](./TIMETABLES.md)), verified against **53 / 53 passing** Vitest unit/route tests across 12 suites.
 
 ---
 
 ## Security & Resilience Choices
 - **Fail-Closed Ingestion Auth:** `POST /api/webhook` and `/api/ingest/webhook` enforce `X-Fogline-Signature` HMAC-SHA256 verification via `crypto.timingSafeEqual` (`401` when unsigned or unconfigured).
-- **UI Abuse Friction vs. Hard Publish Cap:** Interactive demo endpoints (`/api/poll`, `/api/simulate`, `/api/reanchor`, `POST /api/trips`) require either `X-Fogline-Signature` or a rotating 30m `X-Fogline-Ui-Token` + `8 req/min` edge limit (`429` + `Retry-After` + `resetAt`). This layer is **abuse friction, not authentication**; the true cost/inbox boundary is the **global durable DynamoDB 10/hr SNS publish cap** plus conditional dedupe locks.
+- **UI Abuse Friction vs. Hard Publish Cap:** Interactive demo endpoints (`/api/poll`, `/api/simulate`, `/api/reanchor`, `POST /api/trips`) require either `X-Fogline-Signature` or a rotating 30m `X-Fogline-Ui-Token` + `8 req/min` edge limit (`429` + `Retry-After` + `resetAt`). `POST /api/reanchor` cannot publish to SNS and preserves `sentAlerts`, `alertLog`, and `alertCount` across cycles. This layer is **abuse friction, not authentication**; the true cost/inbox boundary is the **global durable DynamoDB 10/hr SNS publish cap** plus per-cycle conditional dedupe locks.
 - **Sanitized Public Read API:** `GET /api/trips` and `GET /api/health` strip diagnostics, ARNs, AWS account IDs, and recipient email addresses.
 
 ---

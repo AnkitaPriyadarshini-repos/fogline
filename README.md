@@ -80,14 +80,14 @@ Run the automated read-only + `401` audit script: `bash scripts/verify-live.sh "
 ## Security Boundary & Abuse Friction
 - **True Authentication Boundary:** External ingestion (`POST /api/webhook`, `/api/ingest/webhook`) and external API mutations strictly enforce `X-Fogline-Signature` HMAC-SHA256 verification (`crypto.timingSafeEqual`) against `WEBHOOK_SECRET` and fail closed with `401 Unauthorized`.
 - **UI Abuse Friction (Not Authentication):** Interactive dashboard triggers attach a rotating 30-minute SSR-minted `X-Fogline-Ui-Token` (`UI_ACTION_SECRET`) paired with an `8 req/min` rate limit (`429` + `Retry-After` + `resetAt`). Because a scraper can fetch fresh tokens on page loads across edge buckets, this is documented as **abuse friction, not authentication**.
-- **Cost & Inbox Safeguard:** Real alert protection comes from the **global durable DynamoDB 10/hour SNS publish cap** (`sns-cap#YYYY-MM-DDTHH`) plus per-trip conditional `PutCommand` dedupe locks.
+- **Cost & Inbox Safeguard:** Real alert protection comes from the **global durable DynamoDB 10/hour SNS publish cap** (`sns-cap#YYYY-MM-DDTHH`) plus per-trip, **per-journey-cycle** conditional `PutCommand` dedupe locks (`dedupe#<tripId>#<IST-date>#bucket-<n>`). Re-anchoring (`POST /api/reanchor`) cannot publish to SNS, never erases `sentAlerts` / `alertLog` / `alertCount`, and only clears cooldown state when entering a new daily cycle.
 
 ---
 
 ## Scope & Limitations
 - **Separate-Ticket Focus:** Built specifically for broken-journey passengers holding independent Leg 1 and Leg 2 tickets (missed transfers put the second ticket at risk—rebooking or cancellation follows IRCTC rules).
 - **Approximate Timetables & Scenario Clocks:** All 16 seeded and fallback train timings carry `timetableBasis: "approximate"` and are documented in [docs/TIMETABLES.md](./docs/TIMETABLES.md). Seeded delays and `BBS` / `LKO` replay windows are fixed-cycle scenarios anchored server-side (`Scenario fog event at HH:MM IST`), kept visually distinct from `Live now` Open-Meteo weather. Winter fog regularly reschedules or cancels trains; always verify live timings on NTES or the IRCTC app.
-- **Clock Lifecycle Safeguards:** Once Leg 1 arrives at the junction (`Leg 1 arrived; connection window closed`), Fogline stops firing repeat connection alerts; while active (`Leg 1 en route`), projected arrival times stay synchronized across the UI, API, `.ics` export, and SNS email body.
+- **Clock Lifecycle & Per-Cycle Dedupe:** Alert dedupe locks and keys are scoped per daily journey cycle (`YYYY-MM-DD` IST departure date), so rolling into Cycle N+1 clears cooldown cleanly without ever deleting `sentAlerts`, `alertLog`, or `alertCount` (same-cycle re-anchors also keep cooldown and alert history intact). Once Leg 1 arrives at the junction (`Leg 1 arrived; connection window closed`), Fogline stops firing repeat connection alerts; while active (`Leg 1 en route`), projected arrival times stay synchronized across the UI, API, `.ics` export, and SNS email body.
 - **No Public NTES API:** Indian Railways NTES does not expose a public live API; external delay ingestion is modeled as a signed generic webhook (`POST /api/webhook`).
 - **Heuristic Model, Not ML:** Fog risk scoring and `+30m / +60m / +90m` projections use explicit deterministic heuristics; corridor multipliers (`MB 1.30x`, `CNB 1.25x`, `HWH 1.12x`) are assumptions to be calibrated against historical delay data.
 - **Test Hook Safety:** The DLQ test trigger (`forceDlqTest`) is gated solely on `ENABLE_DLQ_TEST=true`, which is unset by default and absent from `amplify/backend.ts` and `amplify.yml`.
@@ -97,10 +97,11 @@ Run the automated read-only + `401` audit script: `bash scripts/verify-live.sh "
 ---
 
 ## Tests & Documentation Links
-- **Unit & Route Tests (`npm test`):** **49 / 49 passing** across 12 Vitest suites (`risk-engine` 11, `store-durability` 6, `webhook-auth` 5, `fog-forecast` 5, `fog-weather` 4, `dedupe-lock` 4, `auth-routes` 4, `dlq-test-hook` 3, `pnr-parser` 2, `ics-export` 2, `staleness-metric` 2, `trip-view-model` 1).
+- **Unit & Route Tests (`npm test`):** **53 / 53 passing** across 12 Vitest suites (`risk-engine` 11, `store-durability` 8, `webhook-auth` 5, `fog-forecast` 5, `dedupe-lock` 5, `fog-weather` 4, `auth-routes` 4, `dlq-test-hook` 4, `pnr-parser` 2, `ics-export` 2, `staleness-metric` 2, `trip-view-model` 1).
 - **Detailed Docs:**
   - [Timetables & Verification Sources](./docs/TIMETABLES.md)
   - [Architecture, Scoring Formulas & Cost Math](./docs/ARCHITECTURE-AND-COSTS.md)
+  - [Live Deployment Verification (`scripts/verify-live.sh`)](./docs/VERIFY.md)
   - [Alarm & DLQ Owner Proof Runbook](./docs/PROVE-ALARMS.md)
   - [Hackathon Demo Script (<3 min)](./docs/DEMO-SCRIPT.md)
   - [Hackathon & Builder Center Submission Draft](./docs/SUBMISSION.md)

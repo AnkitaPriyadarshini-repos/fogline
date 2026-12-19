@@ -59,7 +59,7 @@
   bash scripts/verify-live.sh "$BASE"
   ```
 **Voiceover:**  
-"Re-polling does not spam the passenger's inbox—DynamoDB conditional locking suppresses duplicates automatically. And as our live verification script shows, unsigned external calls to `/api/poll`, `/api/simulate`, and `/api/webhook` fail closed with `401 Unauthorized`, while `GET /api/trips` leaks zero ARNs, account IDs, or email addresses."
+"Re-polling does not spam the passenger's inbox—per-journey-cycle DynamoDB conditional locking suppresses duplicates automatically, while `Re-anchor` never erases alert history or SNS MessageIds. And as our live verification script shows (`53/53` Vitest unit checks backing it), unsigned external calls to `/api/poll`, `/api/simulate`, `/api/reanchor`, and `/api/webhook` fail closed with `401 Unauthorized`, while `GET /api/trips` leaks zero ARNs, account IDs, or email addresses."
 
 ---
 
