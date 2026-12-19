@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getStoreSnapshot, ingestExternalWebhook } from "@/lib/store";
 import type { IngestionSource } from "@/lib/types";
+import { verifyWebhookSignature } from "@/lib/webhook-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,32 @@ const ALLOWED_SOURCES = new Set<IngestionSource>([
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as WebhookBody;
+    const rawBody = await request.text();
+    const auth = verifyWebhookSignature({
+      rawBody,
+      signatureHeader: request.headers.get("x-fogline-signature"),
+      secret: process.env.WEBHOOK_SECRET,
+    });
+
+    if (!auth.ok) {
+      return NextResponse.json(
+        {
+          error: auth.reason ?? "Invalid webhook signature.",
+          webhookAuth: auth.webhookAuth,
+        },
+        { status: auth.status }
+      );
+    }
+
+    let body: WebhookBody;
+    try {
+      body = JSON.parse(rawBody) as WebhookBody;
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON payload." },
+        { status: 400 }
+      );
+    }
 
     if (
       !body.trainNo ||
@@ -52,6 +78,7 @@ export async function POST(request: Request) {
           ? body.visibilityMeters
           : undefined,
       source,
+      webhookAuth: auth.webhookAuth,
     });
 
     const snapshot = await getStoreSnapshot();
@@ -61,6 +88,7 @@ export async function POST(request: Request) {
         ok: true,
         source: result.source,
         mode: result.mode,
+        webhookAuth: auth.webhookAuth,
         matchedTripId: result.trip.id,
         trip: result.trip,
         alertEntry: result.alertEntry,

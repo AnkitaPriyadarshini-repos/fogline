@@ -91,8 +91,12 @@ export function TripCard({
     fogSeverityMultiplier: trip.fogSeverityMultiplier,
     currentDelayMin: trip.currentDelayMin,
     netMarginMin: evaluation.netMarginMin,
-    visibilityMeters: trip.visibilityMeters,
+    visibilityMeters:
+      trip.visibilityMeters ?? trip.liveWeather?.visibilityMeters,
   });
+  const isOpenMeteoLive =
+    trip.visibilityMeters === undefined &&
+    trip.liveWeather?.source === "OPEN_METEO";
 
   const humanVerdict = buildHumanVerdict(trip);
   const marginTooltip = `Transfer buffer (${evaluation.scheduledGapMin}m gap − ${trip.stationTransferMin}m transfer − ${trip.personalBufferMin}m personal) minus projected fog delay (${trip.currentDelayMin}m) = ${formatSignedMinutes(evaluation.netMarginMin)} net margin`;
@@ -462,9 +466,22 @@ export function TripCard({
             {/* +30m / +60m / +90m Fog Forecast Strip */}
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[10px] tabular-nums">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-bold text-slate-700">
+                <span
+                  title={
+                    isOpenMeteoLive && trip.liveWeather
+                      ? `Live Open-Meteo reading at ${trip.liveWeather.stationName}: ${trip.liveWeather.weatherSummary} (${trip.liveWeather.relativeHumidityPct}% RH, ${trip.liveWeather.observedAt})`
+                      : "Simulated IMD / webhook visibility telemetry"
+                  }
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-bold tabular-nums ${
+                    isOpenMeteoLive
+                      ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                      : "bg-slate-100 text-slate-700"
+                  }`}
+                >
                   <Eye className="h-3 w-3 text-[#4F46E5]" />
-                  IMD VIS {forecast.visibilityMeters}m
+                  {isOpenMeteoLive && trip.liveWeather
+                    ? `OPEN-METEO ${trip.liveWeather.stationCode} ${trip.liveWeather.visibilityMeters}m · ${trip.liveWeather.relativeHumidityPct}% RH`
+                    : `IMD VIS ${forecast.visibilityMeters}m`}
                 </span>
                 <span className="font-semibold text-slate-600">
                   FOG FORECAST:

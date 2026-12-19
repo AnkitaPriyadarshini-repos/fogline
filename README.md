@@ -6,6 +6,11 @@
 - **Live App (AWS Amplify):** https://main.dy3m6l0h1cobn.amplifyapp.com
 - **Demo Video (<3 min):** `[ADD_YOUTUBE_URL_AFTER_RECORDING]`
 
+### Verify in 60 Seconds
+- **Inspect live AWS state (`GET /api/trips`):** Confirm `mode: "AWS LIVE"`, `region: "ap-southeast-2"`, `count: 3`, `lastAwsError: null`, and live `OPEN-METEO` junction visibility readings (`MB`, `CNB`, `HWH`).
+- **Trigger `+45m` or `Replay Fog Surge`:** Watch the live **Execution Trace** strip appear with the correlation `Event ID`, `DynamoDB FoglineTrips` write timestamp, measured `Lambda` duration (ms), conditional dedupe lock result (`SENT · conditional write acquired` vs. `DEDUPLICATED — ConditionalCheckFailedException`), and real Amazon `SNS MessageId`.
+- **Open `Architecture` & `Alerts`:** Review the `ap-southeast-2` → `ap-south-1` + TRAI DLT engineering rationale, deterministic forecast math, and localized `English / हिन्दी / ଓଡ଼ିଆ` alerts with `SNS MessageId`.
+
 ### Judges' Fast Verification (`ap-southeast-2`)
 Verify live AWS persistence, NTES webhook ingestion, and IRCTC PNR parsing directly against the deployed endpoint:
 
@@ -33,22 +38,34 @@ curl -s -X POST https://main.dy3m6l0h1cobn.amplifyapp.com/api/trips/parse-pnr \
 | **Amazon EventBridge** | `fogline-5min-fog-poll` (`rate(5 minutes)`, `ENABLED`) | Verified |
 | **Amazon SNS** | `fogline-alerts` (deduplicated transitions & ≥30m escalations) | Verified & Subscribed |
 | **Least-Privilege IAM** | `FoglineAmplifyComputeRole` (`FoglineSSRPolicy` scoped to table, Lambda, topic) | Attached |
-| **Unit Tests (`Vitest`)** | `risk-engine.test.ts` (11), `fog-forecast.test.ts` (5), `pnr-parser.test.ts` (2), `ics-export.test.ts` (2) | **20 / 20 Passing** |
+| **Unit Tests (`Vitest`)** | `risk-engine.test.ts` (11), `fog-forecast.test.ts` (5), `fog-weather.test.ts` (4), `webhook-auth.test.ts` (3), `pnr-parser.test.ts` (2), `ics-export.test.ts` (2) | **27 / 27 Passing** |
 
-#### Estimated Cost & Scalability
+#### Estimated Cost & Scalability (Line-Item Math: 1,000 Trips / Month)
 - **AWS Free Tier (Hackathon / Demo Scale):** **\$0.00 / month** (8,640 EventBridge invocations/month, DynamoDB on-demand within 25 GB / 200M requests free tier, SNS email within 1,000 free notifications).
-- **Per 1,000 Monitored Trips / Month:** **approx. \$0.85–\$1.50 / month** (DynamoDB `PAY_PER_REQUEST`, EventBridge `rate(5 minutes)`, `risk-evaluator` Lambda, SNS email alerts).
+- **Per 1,000 Monitored Trips / Month (`approx. \$0.85–\$1.50 / month`):**
+
+| Service | Usage Assumptions (1,000 Active Trips / Month) | Estimated Monthly Cost |
+| :--- | :--- | :--- |
+| **AWS Lambda (`risk-evaluator`)** | 8,640 EventBridge 5-min scans + webhook triggers at 256 MB / approx. 300ms | **approx. \$0.05 – \$0.15** |
+| **Amazon DynamoDB (`FoglineTrips`)** | `PAY_PER_REQUEST` on-demand reads, state writes & conditional dedupe locks (`approx. 900K` ops) | **approx. \$0.45 – \$0.80** |
+| **Amazon SNS (`fogline-alerts`)** | Deduplicated email alerts (`approx. 2K–5K` publishes @ \$0.00002/email after free tier) | **approx. \$0.00 – \$0.10** |
+| **AWS Amplify SSR (`WEB_COMPUTE`)** | Lightweight Next.js SSR & API route compute (scales with console visits) | **approx. \$0.35 – \$0.45** |
+| **Open-Meteo Fog Visibility API** | Keyless weather feed for `MB`, `CNB`, `HWH` (5-minute in-memory cache) | **\$0.00** |
+| **Total (1,000 Trips / Month)** | Serverless on-demand scale, zero idle cluster cost | **approx. \$0.85 – \$1.50 / mo** |
+
 - **10,000 Active Winter Corridors (30-Day Fog Season):** \$6–\$14 / month estimated total — DynamoDB `PAY_PER_REQUEST` (approx. 8.6M reads + writes, approx. \$2.50), Lambda `risk-evaluator` (approx. 8,640 batch scans or sharded invocations, approx. \$1.50), EventBridge scheduled rule (\$0.00), SNS email alerts (approx. \$0.50–\$2.00 depending on alert volume), and Amplify SSR compute usage.
 
 #### Telemetry Honesty, Forecast Methodology & Well-Architected Roadmap
-- **Honest Data Boundary:** **Backend:** Live AWS (`Amplify SSR`, `DynamoDB FoglineTrips`, `EventBridge`, `Lambda risk-evaluator`, `Amazon SNS` with real `MessageId` receipts). **Train & Fog Feed:** Simulated telemetry via UI presets and `POST /api/ingest/webhook`, with seeded demo schedules anchored relative to today's IST date.
+- **Honest Data Boundary:** **Backend:** Live AWS (`Amplify SSR`, `DynamoDB FoglineTrips` with conditional dedupe locks, `EventBridge`, `Lambda risk-evaluator`, `Amazon SNS` with real `MessageId` receipts). **Fog Feed:** Live Open-Meteo junction visibility/RH (`MB`, `CNB`, `HWH`, 5m cache, simulated fallback). **Train Status:** Simulated telemetry via presets & `POST /api/webhook`, with seeded demo schedules anchored relative to today's IST date.
 - **Region & India DLT Compliance:** Hackathon sandbox runs in **`ap-southeast-2` (Sydney)**; Indian production deployment targets **`ap-south-1` (Mumbai)** for data residency and &lt;25ms latency, using Email / Push / WhatsApp where commercial Indian SMS requires **TRAI DLT** registration.
 - **Forecast Methodology (`src/lib/fog-forecast.ts`):** Deterministic heuristic (not black-box ML): `addedDelay = round(visibilitySlipRate * corridorVolatility * escalationFactor)` where visibility bands (`≤75m` = 14m/30m, `≤220m` = 7m/30m, `&gt;220m` = 2m/30m) multiply against corridor Dec–Jan volatility (`MB` 1.30×, `CNB/LKO/NDLS` 1.25×, `HWH` 1.12×) across `1.0×` (`+30m`), `2.1×` (`+60m`), and `3.25×` (`+90m`).
-- **Well-Architected Production Roadmap:**
-  - **Residency & Identity:** Migrate stack to `ap-south-1` (Mumbai) with Amazon Cognito per-user trip authorization.
-  - **Webhook Hardening:** Enforce HMAC-SHA256 webhook signatures and Amazon API Gateway per-client throttling.
-  - **Reliability & Security:** Least-privilege IAM (`FoglineAmplifyComputeRole`), SQS Dead-Letter Queue (DLQ) for failed Lambda/SNS deliveries, and conditional DynamoDB idempotency for deduplication.
-  - **Observability:** CloudWatch Alarms on Lambda errors, DLQ depth, and SNS publish failures.
+- **Already Implemented Security & Resilience:**
+  - **HMAC-SHA256 Webhook Auth (`POST /api/webhook` & `/api/ingest/webhook`):** `X-Fogline-Signature` timing-safe verification via `crypto.timingSafeEqual` when `WEBHOOK_SECRET` is configured (explicitly tagged `sandbox-open` when unset).
+  - **Durable Conditional DynamoDB Deduplication:** Atomic lock items in `FoglineTrips` via `ConditionExpression: attribute_not_exists(id) OR expiresAt < :nowSec` surfacing `ConditionalCheckFailedException` cleanly.
+  - **Least-Privilege IAM:** `FoglineAmplifyComputeRole` (`FoglineSSRPolicy` scoped strictly to `FoglineTrips`, `risk-evaluator`, and `fogline-alerts`).
+- **Production Next Steps:**
+  - **Residency & Identity:** Migrate stack to `ap-south-1` (Mumbai) with Amazon Cognito per-user trip isolation.
+  - **Edge Protection & Observability:** Add API Gateway per-client rate throttling, SQS Dead-Letter Queue (DLQ) for failed async Lambda/SNS deliveries, and CloudWatch Alarms on error/DLQ metrics.
 
 ![Fogline Command Board Screenshot](./docs/screenshot.png)
 
@@ -80,9 +97,9 @@ During December–January dense fog across North and East India (`CNB`, `MB`, `L
 
 ## Roadmap & Implemented Capabilities
 
-- **Live NTES / RailYatri / IMD Webhook Ingestion (`POST /api/ingest/webhook`):** Ingests external train delay & visibility telemetry (`{ trainNo, stationCode, delayMin, visibilityMeters, source }`), matches the live corridor in DynamoDB `FoglineTrips`, runs deduplicated risk & SNS evaluation, and tags the audit trail with `NTES`, `RailYatri`, or `IMD_WEBHOOK`. Includes a one-click **Webhook Sim** modal in the header.
+- **Live NTES / RailYatri / IMD Webhook Ingestion (`POST /api/webhook` & `POST /api/ingest/webhook`):** Ingests external train delay & visibility telemetry (`{ trainNo, stationCode, delayMin, visibilityMeters, source }`) with `X-Fogline-Signature` HMAC-SHA256 verification (`crypto.timingSafeEqual`), matches the live corridor in DynamoDB `FoglineTrips`, runs conditional DynamoDB deduplication & SNS evaluation, and tags the audit trail. Includes a one-click **Webhook** modal in the header.
 - **Regional Multi-Channel Alerts (Email / SMS / WhatsApp):** Alert Dispatch Drawer lets operators preview localized `MISS_LIKELY` alerts in **English**, **हिन्दी (Hindi)**, and **ଓଡ଼ିଆ (Odia)** across **Email (AWS SNS)**, **SMS**, and **WhatsApp** while live email dispatches continue via Amazon SNS (`fogline-alerts`).
-- **Fog-Persistence Forecasting (`src/lib/fog-forecast.ts`):** Layers simulated IMD visibility readings (`50m` dense, `150m` moderate, `400m` light) over historical Dec–Jan corridor volatility (`MB`, `CNB`, `HWH`) to display `+30m / +60m / +90m` projected delays and an escalation window directly on every corridor card.
+- **Live Open-Meteo Visibility + Fog Forecasting (`src/lib/fog-weather.ts` & `src/lib/fog-forecast.ts`):** Fetches live visibility & relative humidity from Open-Meteo (`MB`, `CNB`, `HWH` with 5-minute cache & 3s timeout fallback) and layers corridor Dec–Jan volatility to display `+30m / +60m / +90m` projected delays directly on every corridor card.
 - **One-Click PNR / SMS Auto-Import (`POST /api/trips/parse-pnr`):** Parses pasted IRCTC PNR SMS booking text to extract two-leg train numbers, station codes, IST schedules, and recommended transfer buffers directly inside the `+ Add Trip` modal.
 
 ---

@@ -244,12 +244,22 @@ export function WebhookModal({
               </div>
 
               <div className="rounded-xl border border-[#E2E8F0] bg-[#0B1220] p-3 font-mono text-[11px] text-slate-200">
-                <div className="mb-1 text-[10px] uppercase tracking-wider text-slate-400">
-                  JSON Webhook Payload Preview
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-slate-400">
+                  <span>JSON Webhook Payload Preview</span>
+                  <span className="text-amber-300">
+                    X-Fogline-Signature: HMAC-SHA256 ready
+                  </span>
                 </div>
                 <pre className="overflow-x-auto text-emerald-300">
                   {JSON.stringify(payload, null, 2)}
                 </pre>
+                <div className="mt-2 border-t border-white/10 pt-2 text-[10px] text-slate-400">
+                  Endpoint: <code className="text-slate-200">POST /api/webhook</code>{" "}
+                  (alias <code className="text-slate-200">/api/ingest/webhook</code>) ·
+                  Enforces <code className="text-slate-200">crypto.timingSafeEqual</code>{" "}
+                  when <code className="text-slate-200">WEBHOOK_SECRET</code> is set;
+                  otherwise logs <code className="text-amber-300">sandbox-open</code>.
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 border-t border-[#E2E8F0] pt-3.5">

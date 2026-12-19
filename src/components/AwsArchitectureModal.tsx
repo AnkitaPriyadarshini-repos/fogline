@@ -284,16 +284,15 @@ export function AwsArchitectureModal({
                   </div>
                   <p className="mt-1.5 leading-relaxed text-slate-700">
                     <strong>Backend:</strong> Live AWS (Amplify SSR, DynamoDB{" "}
-                    <code className="font-mono text-[11px]">FoglineTrips</code>,
-                    EventBridge 5m rule, Lambda{" "}
+                    <code className="font-mono text-[11px]">FoglineTrips</code>{" "}
+                    with conditional dedupe locks, EventBridge 5m rule, Lambda{" "}
                     <code className="font-mono text-[11px]">risk-evaluator</code>,
                     and Amazon SNS).{" "}
-                    <strong>Train &amp; Fog Feed:</strong> Simulated telemetry
-                    via UI presets and{" "}
-                    <code className="font-mono text-[11px]">
-                      POST /api/ingest/webhook
-                    </code>
-                    .
+                    <strong>Fog Feed:</strong> Live Open-Meteo visibility/RH (5m
+                    cache, simulated fallback).{" "}
+                    <strong>Train Status:</strong> Simulated telemetry &amp;{" "}
+                    <code className="font-mono text-[11px]">POST /api/webhook</code>{" "}
+                    (HMAC-SHA256 ready).
                   </p>
                   <p className="mt-2 leading-relaxed text-slate-600">
                     <strong>Why {region} vs. ap-south-1:</strong> Sandbox deployed
@@ -350,17 +349,21 @@ export function AwsArchitectureModal({
                   </div>
                   <div className="rounded-lg border border-[#C7D2FE] bg-white p-2.5 text-slate-700">
                     <strong className="text-[#0F172A]">
-                      Webhook Security:
+                      Webhook Edge Throttling:
                     </strong>{" "}
-                    Add HMAC-SHA256 payload signatures + API Gateway rate
-                    throttling for NTES / IMD feeds.
+                    HMAC-SHA256 verification (
+                    <code className="font-mono text-[11px]">
+                      X-Fogline-Signature
+                    </code>
+                    ) is built in; add API Gateway WAF / per-client rate quotas
+                    at the edge.
                   </div>
                   <div className="rounded-lg border border-[#C7D2FE] bg-white p-2.5 text-slate-700">
                     <strong className="text-[#0F172A]">
-                      Resilience &amp; Least Privilege:
+                      SQS DLQ &amp; Least Privilege:
                     </strong>{" "}
-                    Scoped IAM + SQS Dead-Letter Queue (DLQ) + conditional
-                    DynamoDB idempotency for deduplication.
+                    Conditional DynamoDB dedupe locks + scoped IAM active; add
+                    SQS Dead-Letter Queue (DLQ) for failed async deliveries.
                   </div>
                   <div className="rounded-lg border border-[#C7D2FE] bg-white p-2.5 text-slate-700">
                     <strong className="text-[#0F172A]">

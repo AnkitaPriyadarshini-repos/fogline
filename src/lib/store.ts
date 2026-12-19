@@ -10,6 +10,7 @@ import {
   ScanCommand,
 } from "@aws-sdk/lib-dynamodb";
 import runtimeConfigJson from "./amplify-runtime-config.json";
+import { fetchAllCorridorJunctionWeather } from "./fog-weather";
 import {
   buildSnsAlertPayload,
   evaluateAlertDeduplication,
@@ -203,6 +204,116 @@ function reanchorDemoTrips(trips: TripRecord[]): TripRecord[] {
   });
 }
 
+function filterTripRecords(items: Array<Record<string, unknown>>): TripRecord[] {
+  return items.filter(
+    (item): item is Record<string, unknown> =>
+      Boolean(item) &&
+      typeof item.id === "string" &&
+      !item.id.startsWith("dedupe#") &&
+      item.itemType !== "ALERT_LOCK"
+  ) as unknown as TripRecord[];
+}
+
+function stripTransientFields(trip: TripRecord): TripRecord {
+  const copy = { ...trip };
+  delete copy.liveWeather;
+  return copy;
+}
+
+async function enrichTripsWithLiveWeather(
+  trips: TripRecord[]
+): Promise<TripRecord[]> {
+  if (trips.length === 0) return trips;
+  const stationCodes = trips.map((t) => t.leg1.toCode);
+  const weatherMap = await fetchAllCorridorJunctionWeather(stationCodes);
+  return trips.map((trip) => ({
+    ...trip,
+    liveWeather: weatherMap[trip.leg1.toCode.toUpperCase()],
+  }));
+}
+
+function getDedupeLockId(tripId: string, delayMin: number): string {
+  const bucket = Math.floor(Math.max(0, delayMin) / 30) * 30;
+  return `dedupe#${tripId}#bucket-${bucket}`;
+}
+
+async function acquireDynamoDbDedupeLock(params: {
+  client: DynamoDBDocumentClient;
+  tableName: string;
+  tripId: string;
+  currentDelayMin: number;
+  dedupeKey: string;
+  nowIso: string;
+}): Promise<{ acquired: boolean; lockStatus: string }> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const lockId = getDedupeLockId(params.tripId, params.currentDelayMin);
+  try {
+    await params.client.send(
+      new PutCommand({
+        TableName: params.tableName,
+        Item: {
+          id: lockId,
+          itemType: "ALERT_LOCK",
+          tripId: params.tripId,
+          dedupeKey: params.dedupeKey,
+          expiresAt: nowSec + 1800, // 30-min durable cooldown window
+          updatedAt: params.nowIso,
+        },
+        ConditionExpression:
+          "attribute_not_exists(id) OR expiresAt < :nowSec",
+        ExpressionAttributeValues: {
+          ":nowSec": nowSec,
+        },
+      })
+    );
+    return { acquired: true, lockStatus: "SENT · conditional write acquired" };
+  } catch (err) {
+    const errName = err instanceof Error ? err.name : "";
+    if (
+      errName === "ConditionalCheckFailedException" ||
+      (err instanceof Error &&
+        err.message.includes("ConditionalCheckFailedException"))
+    ) {
+      return {
+        acquired: false,
+        lockStatus: "DEDUPLICATED — ConditionalCheckFailedException",
+      };
+    }
+    // Unexpected transient lock failure: do not mask; fall back to state-machine decision
+    return {
+      acquired: true,
+      lockStatus: "SENT · state-machine fallback",
+    };
+  }
+}
+
+async function releaseDynamoDbDedupeLock(params: {
+  client: DynamoDBDocumentClient;
+  tableName: string;
+  tripId: string;
+  delayMin: number | null;
+  nowIso: string;
+}): Promise<void> {
+  if (params.delayMin === null) return;
+  const lockId = getDedupeLockId(params.tripId, params.delayMin);
+  try {
+    await params.client.send(
+      new PutCommand({
+        TableName: params.tableName,
+        Item: {
+          id: lockId,
+          itemType: "ALERT_LOCK",
+          tripId: params.tripId,
+          expiresAt: 0,
+          updatedAt: params.nowIso,
+        },
+      })
+    );
+  } catch {
+    // Non-fatal on reset
+  }
+}
+
 function hydrateAlertLogFromTrips(
   trips: TripRecord[],
   currentLog: AlertDispatchRecord[],
@@ -387,9 +498,14 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
     try {
       const client = createDocClient(aws.region);
       const scan = await client.send(
-        new ScanCommand({ TableName: aws.tableName })
+        new ScanCommand({
+          TableName: aws.tableName,
+          FilterExpression: "attribute_not_exists(itemType)",
+        })
       );
-      let items = (scan.Items ?? []) as TripRecord[];
+      let items = filterTripRecords(
+        (scan.Items ?? []) as Array<Record<string, unknown>>
+      );
 
       if (items.length === 0) {
         // Seed initial 3 corridors into DynamoDB on first boot
@@ -402,7 +518,9 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
         items = seeded.trips;
       }
 
-      const normalizedTrips = reanchorDemoTrips(items);
+      const normalizedTrips = await enrichTripsWithLiveWeather(
+        reanchorDemoTrips(items)
+      );
       const alertLog = hydrateAlertLogFromTrips(
         normalizedTrips,
         mem.alertLog,
@@ -434,7 +552,9 @@ export async function getStoreSnapshot(): Promise<StoreSnapshot> {
     }
   }
 
-  const normalizedMemTrips = reanchorDemoTrips(mem.trips);
+  const normalizedMemTrips = await enrichTripsWithLiveWeather(
+    reanchorDemoTrips(mem.trips)
+  );
   const memAlertLog = hydrateAlertLogFromTrips(
     normalizedMemTrips,
     mem.alertLog,
@@ -721,28 +841,75 @@ export async function simulateTripDelay(params: {
         );
 
         let snsMessageId: string | undefined;
-        if (alertEntry && !alertEntry.suppressed && aws.topicArn) {
-          const sns = new SNSClient({ region: aws.region });
-          const snsRes = await sns.send(
-            new PublishCommand({
-              TopicArn: aws.topicArn,
-              Subject: alertEntry.subject.slice(0, 100),
-              Message: alertEntry.bodyPreview,
-            })
-          );
-          snsMessageId = snsRes.MessageId;
-          alertEntry.snsMessageId = snsRes.MessageId;
-          if (snsRes.MessageId && updatedTrip.auditTrail[0]?.source === "SNS") {
-            updatedTrip.auditTrail[0] = {
-              ...updatedTrip.auditTrail[0],
-              detail: `${updatedTrip.auditTrail[0].detail} | MessageId: ${snsRes.MessageId}`,
-            };
+        let dedupeLockStatus: string | undefined;
+
+        if (params.reset) {
+          await releaseDynamoDbDedupeLock({
+            client,
+            tableName: aws.tableName,
+            tripId: existingTrip.id,
+            delayMin: existingTrip.lastAlertDelayMin,
+            nowIso,
+          });
+          dedupeLockStatus = "Cooldown lock cleared on reset";
+        } else if (alertEntry) {
+          if (!alertEntry.suppressed) {
+            const lockRes = await acquireDynamoDbDedupeLock({
+              client,
+              tableName: aws.tableName,
+              tripId: updatedTrip.id,
+              currentDelayMin: updatedTrip.currentDelayMin,
+              dedupeKey: alertEntry.deduplicationKey,
+              nowIso,
+            });
+            dedupeLockStatus = lockRes.lockStatus;
+            alertEntry.dedupeMethod = lockRes.lockStatus;
+
+            if (lockRes.acquired && aws.topicArn) {
+              const sns = new SNSClient({ region: aws.region });
+              const snsRes = await sns.send(
+                new PublishCommand({
+                  TopicArn: aws.topicArn,
+                  Subject: alertEntry.subject.slice(0, 100),
+                  Message: alertEntry.bodyPreview,
+                })
+              );
+              snsMessageId = snsRes.MessageId;
+              alertEntry.snsMessageId = snsRes.MessageId;
+              if (snsRes.MessageId && updatedTrip.auditTrail[0]?.source === "SNS") {
+                updatedTrip.auditTrail[0] = {
+                  ...updatedTrip.auditTrail[0],
+                  detail: `${updatedTrip.auditTrail[0].detail} | ${lockRes.lockStatus} | MessageId: ${snsRes.MessageId}`,
+                };
+              }
+            } else if (!lockRes.acquired) {
+              alertEntry.suppressed = true;
+              alertEntry.reason =
+                "DEDUPLICATED — ConditionalCheckFailedException (DynamoDB lock active)";
+              updatedTrip.alertCount = existingTrip.alertCount;
+              updatedTrip.lastAlertAt = existingTrip.lastAlertAt;
+              updatedTrip.lastAlertDelayMin = existingTrip.lastAlertDelayMin;
+              if (updatedTrip.auditTrail[0]?.source === "SNS") {
+                updatedTrip.auditTrail[0] = {
+                  ...updatedTrip.auditTrail[0],
+                  action: "Alert Deduplicated (DynamoDB Lock)",
+                  detail: alertEntry.reason,
+                  status: "SUPPRESSED",
+                };
+              }
+            }
+          } else {
+            dedupeLockStatus = "DEDUPLICATED — cooldown active";
+            alertEntry.dedupeMethod = dedupeLockStatus;
           }
         }
 
         const ddbTimestamp = new Date().toISOString();
         await client.send(
-          new PutCommand({ TableName: aws.tableName, Item: updatedTrip })
+          new PutCommand({
+            TableName: aws.tableName,
+            Item: stripTransientFields(updatedTrip),
+          })
         );
 
         if (alertEntry) {
@@ -765,6 +932,7 @@ export async function simulateTripDelay(params: {
             tableName: aws.tableName,
             status: "WRITTEN",
             timestamp: ddbTimestamp,
+            dedupeLockStatus,
           },
           lambda: {
             functionName: aws.lambdaName ?? "risk-evaluator",
@@ -781,6 +949,7 @@ export async function simulateTripDelay(params: {
               : "NOT_TRIGGERED",
             messageId: snsMessageId,
             deduplicationReason: alertEntry?.reason,
+            dedupeMethod: alertEntry?.dedupeMethod ?? dedupeLockStatus,
           },
         };
 
@@ -963,15 +1132,46 @@ export async function pollAllViaEventBridge(): Promise<{
 
       const client = createDocClient(aws.region);
       const scan = await client.send(
-        new ScanCommand({ TableName: aws.tableName })
+        new ScanCommand({
+          TableName: aws.tableName,
+          FilterExpression: "attribute_not_exists(itemType)",
+        })
       );
-      const items = reanchorDemoTrips((scan.Items ?? []) as TripRecord[]);
+      const items = reanchorDemoTrips(
+        filterTripRecords(
+          (scan.Items ?? []) as Array<Record<string, unknown>>
+        )
+      );
       const updatedItems: TripRecord[] = [];
+      let dedupeMethodSummary: string | undefined;
 
       for (const item of items) {
         const { updated, suppressedAlert } = applyPollAudit(item, "AWS SNS");
+        if (suppressedAlert) {
+          const lockCheck = await acquireDynamoDbDedupeLock({
+            client,
+            tableName: aws.tableName,
+            tripId: item.id,
+            currentDelayMin: item.currentDelayMin,
+            dedupeKey: suppressedAlert.deduplicationKey,
+            nowIso,
+          });
+          suppressedAlert.dedupeMethod = !lockCheck.acquired
+            ? lockCheck.lockStatus
+            : "DEDUPLICATED — cooldown active";
+          dedupeMethodSummary = suppressedAlert.dedupeMethod;
+          if (!lockCheck.acquired && updated.auditTrail[0]?.source === "SNS") {
+            updated.auditTrail[0] = {
+              ...updated.auditTrail[0],
+              detail: `${updated.auditTrail[0].detail} | ${lockCheck.lockStatus}`,
+            };
+          }
+        }
         await client.send(
-          new PutCommand({ TableName: aws.tableName, Item: updated })
+          new PutCommand({
+            TableName: aws.tableName,
+            Item: stripTransientFields(updated),
+          })
         );
         updatedItems.push(updated);
         if (suppressedAlert) {
@@ -980,8 +1180,9 @@ export async function pollAllViaEventBridge(): Promise<{
         }
       }
 
+      const enrichedItems = await enrichTripsWithLiveWeather(updatedItems);
       const ddbTimestamp = new Date().toISOString();
-      mem.trips = updatedItems;
+      mem.trips = enrichedItems;
       mem.lastPolledAt = nowIso;
 
       const executionTrace: ExecutionTrace = {
@@ -990,11 +1191,12 @@ export async function pollAllViaEventBridge(): Promise<{
         mode: "AWS LIVE",
         region: aws.region,
         timestamp: ddbTimestamp,
-        corridorLabel: `${updatedItems.length} corridors scanned`,
+        corridorLabel: `${enrichedItems.length} corridors scanned`,
         dynamoDb: {
           tableName: aws.tableName,
           status: "WRITTEN",
           timestamp: ddbTimestamp,
+          dedupeLockStatus: dedupeMethodSummary,
         },
         lambda: {
           functionName: aws.lambdaName ?? "risk-evaluator",
@@ -1009,6 +1211,7 @@ export async function pollAllViaEventBridge(): Promise<{
             suppressedCount > 0
               ? `Suppressed ${suppressedCount} duplicate alert(s) — cooldown active`
               : "No new MISS_LIKELY transitions",
+          dedupeMethod: dedupeMethodSummary,
         },
       };
 
@@ -1016,11 +1219,11 @@ export async function pollAllViaEventBridge(): Promise<{
         snapshot: {
           mode: "AWS LIVE",
           region: aws.region,
-          trips: sortTripsByPriority(updatedItems),
+          trips: sortTripsByPriority(enrichedItems),
           alertLog: mem.alertLog,
           lastPolledAt: nowIso,
         },
-        polledCount: updatedItems.length,
+        polledCount: enrichedItems.length,
         suppressedCount,
         executionTrace,
       };
@@ -1046,14 +1249,15 @@ export async function pollAllViaEventBridge(): Promise<{
     }
   }
 
-  mem.trips = updatedTrips;
+  const enrichedMemPollTrips = await enrichTripsWithLiveWeather(updatedTrips);
+  mem.trips = enrichedMemPollTrips;
   mem.lastPolledAt = nowIso;
 
   return {
     snapshot: {
       mode: "SIMULATION FALLBACK",
       region: aws.region,
-      trips: sortTripsByPriority(updatedTrips),
+      trips: sortTripsByPriority(enrichedMemPollTrips),
       alertLog: mem.alertLog,
       lastPolledAt: nowIso,
     },
@@ -1094,6 +1298,7 @@ export interface WebhookIngestInput {
   delayMin: number;
   visibilityMeters?: number;
   source?: IngestionSource;
+  webhookAuth?: string;
 }
 
 export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<{
@@ -1211,9 +1416,16 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
     try {
       const client = createDocClient(aws.region);
       const scan = await client.send(
-        new ScanCommand({ TableName: aws.tableName })
+        new ScanCommand({
+          TableName: aws.tableName,
+          FilterExpression: "attribute_not_exists(itemType)",
+        })
       );
-      const items = reanchorDemoTrips((scan.Items ?? []) as TripRecord[]);
+      const items = reanchorDemoTrips(
+        filterTripRecords(
+          (scan.Items ?? []) as Array<Record<string, unknown>>
+        )
+      );
       const target = findMatch(items);
       if (!target) {
         throw new Error(
@@ -1261,28 +1473,64 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
       );
 
       let snsMessageId: string | undefined;
-      if (shouldPublishSns && alertEntry && aws.topicArn) {
-        const sns = new SNSClient({ region: aws.region });
-        const snsRes = await sns.send(
-          new PublishCommand({
-            TopicArn: aws.topicArn,
-            Subject: alertEntry.subject.slice(0, 100),
-            Message: alertEntry.bodyPreview,
-          })
-        );
-        snsMessageId = snsRes.MessageId;
-        alertEntry.snsMessageId = snsRes.MessageId;
-        if (snsRes.MessageId && updatedTrip.auditTrail[0]?.source === "SNS") {
-          updatedTrip.auditTrail[0] = {
-            ...updatedTrip.auditTrail[0],
-            detail: `${updatedTrip.auditTrail[0].detail} | MessageId: ${snsRes.MessageId}`,
-          };
+      let dedupeLockStatus: string | undefined;
+
+      if (shouldPublishSns && alertEntry) {
+        const lockRes = await acquireDynamoDbDedupeLock({
+          client,
+          tableName: aws.tableName,
+          tripId: updatedTrip.id,
+          currentDelayMin: updatedTrip.currentDelayMin,
+          dedupeKey: alertEntry.deduplicationKey,
+          nowIso,
+        });
+        dedupeLockStatus = lockRes.lockStatus;
+        alertEntry.dedupeMethod = lockRes.lockStatus;
+
+        if (lockRes.acquired && aws.topicArn) {
+          const sns = new SNSClient({ region: aws.region });
+          const snsRes = await sns.send(
+            new PublishCommand({
+              TopicArn: aws.topicArn,
+              Subject: alertEntry.subject.slice(0, 100),
+              Message: alertEntry.bodyPreview,
+            })
+          );
+          snsMessageId = snsRes.MessageId;
+          alertEntry.snsMessageId = snsRes.MessageId;
+          if (snsRes.MessageId && updatedTrip.auditTrail[0]?.source === "SNS") {
+            updatedTrip.auditTrail[0] = {
+              ...updatedTrip.auditTrail[0],
+              detail: `${updatedTrip.auditTrail[0].detail} | ${lockRes.lockStatus} | MessageId: ${snsRes.MessageId}`,
+            };
+          }
+        } else if (!lockRes.acquired) {
+          alertEntry.suppressed = true;
+          alertEntry.reason =
+            "DEDUPLICATED — ConditionalCheckFailedException (DynamoDB lock active)";
+          updatedTrip.alertCount = target.alertCount;
+          updatedTrip.lastAlertAt = target.lastAlertAt;
+          updatedTrip.lastAlertDelayMin = target.lastAlertDelayMin;
+          if (updatedTrip.auditTrail[0]?.source === "SNS") {
+            updatedTrip.auditTrail[0] = {
+              ...updatedTrip.auditTrail[0],
+              action: "Alert Deduplicated (DynamoDB Lock)",
+              detail: alertEntry.reason,
+              status: "SUPPRESSED",
+            };
+          }
         }
+      } else if (alertEntry?.suppressed) {
+        dedupeLockStatus = "DEDUPLICATED — cooldown active";
+        alertEntry.dedupeMethod = dedupeLockStatus;
       }
 
       const ddbTimestamp = new Date().toISOString();
       await client.send(
-        new PutCommand({ TableName: aws.tableName, Item: updatedTrip })
+        new PutCommand({
+          TableName: aws.tableName,
+          Item: stripTransientFields(updatedTrip),
+        })
       );
 
       if (alertEntry) {
@@ -1299,10 +1547,12 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
         timestamp: ddbTimestamp,
         tripId: updatedTrip.id,
         corridorLabel: updatedTrip.corridorLabel,
+        webhookAuth: input.webhookAuth,
         dynamoDb: {
           tableName: aws.tableName,
           status: "WRITTEN",
           timestamp: ddbTimestamp,
+          dedupeLockStatus,
         },
         lambda: {
           functionName: aws.lambdaName ?? "risk-evaluator",
@@ -1319,6 +1569,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
             : "NOT_TRIGGERED",
           messageId: snsMessageId,
           deduplicationReason: alertEntry?.reason,
+          dedupeMethod: alertEntry?.dedupeMethod ?? dedupeLockStatus,
         },
       };
 
@@ -1377,6 +1628,7 @@ export async function ingestExternalWebhook(input: WebhookIngestInput): Promise<
       timestamp: nowIso,
       tripId: updatedTrip.id,
       corridorLabel: updatedTrip.corridorLabel,
+      webhookAuth: input.webhookAuth,
       dynamoDb: {
         tableName: "FoglineTrips (in-memory)",
         status: "SIMULATED",

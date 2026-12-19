@@ -46,6 +46,7 @@ export interface AlertDispatchRecord {
   transport: "AWS SNS" | "SIMULATION SNS";
   suppressed: boolean;
   snsMessageId?: string;
+  dedupeMethod?: string;
 }
 
 export interface ExecutionTrace {
@@ -61,10 +62,12 @@ export interface ExecutionTrace {
   timestamp: string;
   tripId?: string;
   corridorLabel?: string;
+  webhookAuth?: string;
   dynamoDb: {
     tableName: string;
     status: "WRITTEN" | "SIMULATED";
     timestamp: string;
+    dedupeLockStatus?: string;
   };
   lambda: {
     functionName: string;
@@ -77,6 +80,7 @@ export interface ExecutionTrace {
     status: "SENT" | "DEDUPLICATED" | "NOT_TRIGGERED";
     messageId?: string;
     deduplicationReason?: string;
+    dedupeMethod?: string;
   };
 }
 
@@ -111,6 +115,17 @@ export interface RiskEvaluation {
   selectedFallback: SelectedFallback | null;
 }
 
+export interface JunctionWeatherSummary {
+  stationCode: string;
+  stationName: string;
+  source: "OPEN_METEO" | "SIMULATED_FALLBACK";
+  visibilityMeters: number;
+  relativeHumidityPct: number;
+  weatherCode: number;
+  weatherSummary: string;
+  observedAt: string;
+}
+
 export interface TripRecord {
   id: string;
   corridorLabel: string;
@@ -124,6 +139,7 @@ export interface TripRecord {
   baselineDelayMin: number;
   currentDelayMin: number;
   visibilityMeters?: number;
+  liveWeather?: JunctionWeatherSummary;
   alertEmail: string;
   lastAlertAt: string | null;
   lastAlertDelayMin: number | null;

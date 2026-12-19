@@ -604,7 +604,7 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
                   {snapshot.mode} · {snapshot.region}
                 </span>
                 <span>
-                  Backend: Live AWS (DynamoDB + EventBridge + Lambda + SNS) | Train &amp; Fog Feed: Simulated telemetry
+                  Backend: Live AWS (DynamoDB + EventBridge + Lambda + SNS) | Fog Feed: Live Open-Meteo (simulated fallback) | Train Status: Simulated telemetry
                 </span>
               </div>
 
@@ -701,6 +701,11 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
                 {lastTrace.corridorLabel && (
                   <span className="text-slate-500">· {lastTrace.corridorLabel}</span>
                 )}
+                {lastTrace.webhookAuth && (
+                  <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                    Auth: {lastTrace.webhookAuth}
+                  </span>
+                )}
               </div>
               <button
                 type="button"
@@ -753,14 +758,18 @@ export function CommandBoard({ initialSnapshot }: CommandBoardProps) {
                 <div className="min-w-0 truncate tabular-nums text-[10px]">
                   <div className="font-bold text-[#0F172A]">
                     SNS:{" "}
-                    {lastTrace.sns.status === "DEDUPLICATED"
-                      ? "DEDUPLICATED — cooldown active"
-                      : lastTrace.sns.status}
+                    {lastTrace.sns.dedupeMethod
+                      ? lastTrace.sns.dedupeMethod
+                      : lastTrace.sns.status === "DEDUPLICATED"
+                        ? "DEDUPLICATED — cooldown active"
+                        : lastTrace.sns.status}
                   </div>
                   <div className="truncate text-slate-600">
                     {lastTrace.sns.messageId
                       ? `MessageId: ${lastTrace.sns.messageId}`
-                      : lastTrace.sns.deduplicationReason ?? "No SNS triggered"}
+                      : lastTrace.sns.deduplicationReason ??
+                        lastTrace.dynamoDb.dedupeLockStatus ??
+                        "No SNS triggered"}
                   </div>
                 </div>
               </div>
