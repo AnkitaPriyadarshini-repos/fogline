@@ -12,6 +12,10 @@ import {
   evaluateAlertDeduplication,
   evaluateTripRisk,
 } from "../../../src/lib/risk-engine";
+import {
+  buildMaxTripStalenessEmfLog,
+  computeMaxTripStalenessSeconds,
+} from "../../../src/lib/staleness-metric";
 import type { AuditEvent, TripRecord } from "../../../src/lib/types";
 
 interface DirectSimulateEvent {
@@ -145,6 +149,7 @@ async function processTrip(
 
 export const handler = async (event: LambdaInput) => {
   if (
+    process.env.ENABLE_DLQ_TEST_HOOK === "true" &&
     typeof event === "object" &&
     event !== null &&
     "forceDlqTest" in event &&
@@ -190,8 +195,20 @@ export const handler = async (event: LambdaInput) => {
       Boolean(item) &&
       typeof item.id === "string" &&
       !item.id.startsWith("dedupe#") &&
-      item.itemType !== "ALERT_LOCK"
+      !item.itemType
   ) as unknown as TripRecord[];
+
+  const evalNowMs = Date.now();
+  const maxTripStalenessSeconds = computeMaxTripStalenessSeconds(
+    trips,
+    evalNowMs
+  );
+  console.log(
+    JSON.stringify(
+      buildMaxTripStalenessEmfLog(maxTripStalenessSeconds, evalNowMs)
+    )
+  );
+
   const results = [];
 
   for (const trip of trips) {
@@ -202,6 +219,7 @@ export const handler = async (event: LambdaInput) => {
   return {
     ok: true,
     evaluatedCount: results.length,
+    maxTripStalenessSeconds,
     results,
   };
 };

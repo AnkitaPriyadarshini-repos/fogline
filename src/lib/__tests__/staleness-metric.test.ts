@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildMaxTripStalenessEmfLog,
+  computeMaxTripStalenessSeconds,
+  STALENESS_METRIC_NAME,
+  STALENESS_METRIC_NAMESPACE,
+} from "../staleness-metric";
+
+describe("staleness-metric: MaxTripStalenessSeconds & CloudWatch EMF", () => {
+  it("computes max(now - updatedAt) in seconds across monitored trips", () => {
+    const nowMs = Date.parse("2026-12-19T18:00:00.000Z");
+    const trips = [
+      { updatedAt: "2026-12-19T17:58:00.000Z" }, // 120s
+      { updatedAt: "2026-12-19T17:48:00.000Z" }, // 720s (> 600s alarm threshold)
+      { updatedAt: "2026-12-19T17:55:00.000Z" }, // 300s
+    ];
+    expect(computeMaxTripStalenessSeconds(trips, nowMs)).toBe(720);
+    expect(computeMaxTripStalenessSeconds([], nowMs)).toBe(0);
+  });
+
+  it("formats a valid AWS CloudWatch EMF log payload for Fogline/Evaluator", () => {
+    const nowMs = 1_797_703_200_000;
+    const emf = buildMaxTripStalenessEmfLog(720, nowMs) as {
+      _aws: {
+        Timestamp: number;
+        CloudWatchMetrics: Array<{
+          Namespace: string;
+          Dimensions: string[][];
+          Metrics: Array<{ Name: string; Unit: string }>;
+        }>;
+      };
+      Service: string;
+      MaxTripStalenessSeconds: number;
+    };
+
+    expect(emf._aws.Timestamp).toBe(nowMs);
+    expect(emf._aws.CloudWatchMetrics[0].Namespace).toBe(
+      STALENESS_METRIC_NAMESPACE
+    );
+    expect(emf._aws.CloudWatchMetrics[0].Metrics[0]).toEqual({
+      Name: STALENESS_METRIC_NAME,
+      Unit: "Seconds",
+    });
+    expect(emf.Service).toBe("risk-evaluator");
+    expect(emf.MaxTripStalenessSeconds).toBe(720);
+  });
+});

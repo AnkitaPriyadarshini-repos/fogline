@@ -7,6 +7,7 @@ import * as events from "aws-cdk-lib/aws-events";
 import * as targets from "aws-cdk-lib/aws-events-targets";
 import * as destinations from "aws-cdk-lib/aws-lambda-destinations";
 import * as sns from "aws-cdk-lib/aws-sns";
+import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import * as sqs from "aws-cdk-lib/aws-sqs";
 import { riskEvaluator } from "./functions/risk-evaluator/resource";
 
@@ -41,6 +42,9 @@ alertsTopic.grantPublish(backend.riskEvaluator.resources.lambda);
 // Pass table and topic references as Lambda environment variables
 backend.riskEvaluator.addEnvironment("FOGLINE_TRIPS_TABLE", tripsTable.tableName);
 backend.riskEvaluator.addEnvironment("FOGLINE_SNS_TOPIC_ARN", alertsTopic.topicArn);
+if (process.env.ENABLE_DLQ_TEST_HOOK === "true") {
+  backend.riskEvaluator.addEnvironment("ENABLE_DLQ_TEST_HOOK", "true");
+}
 
 // 4. EventBridge Scheduled Rule + SQS Dead-Letter Queue in the Lambda's own stack (avoids cross-stack cycles)
 const evaluatorDlq = new sqs.Queue(functionStack, "FoglineEvaluatorDLQ", {
@@ -77,26 +81,58 @@ const opsAlertsTopic = new sns.Topic(functionStack, "FoglineOpsAlertsTopic", {
   displayName: "Fogline Infrastructure & DLQ Ops Alarms",
 });
 
+const opsEmail = process.env.OPS_EMAIL?.trim();
+if (opsEmail) {
+  opsAlertsTopic.addSubscription(new subscriptions.EmailSubscription(opsEmail));
+}
+
+const opsAlarmAction = new cloudwatch_actions.SnsAction(opsAlertsTopic);
+
+const maxTripStalenessMetric = new cloudwatch.Metric({
+  namespace: "Fogline/Evaluator",
+  metricName: "MaxTripStalenessSeconds",
+  dimensionsMap: { Service: "risk-evaluator" },
+  period: Duration.minutes(5),
+  statistic: "Maximum",
+});
+
 const staleEvaluationAlarm = new cloudwatch.Alarm(
   functionStack,
   "FoglineStaleEvaluationAlarm",
   {
     alarmName: "fogline-stale-evaluations",
     alarmDescription:
-      "Alarms if risk-evaluator has zero invocations across 3 consecutive 5-minute EventBridge periods (15m stale).",
-    metric: backend.riskEvaluator.resources.lambda.metricInvocations({
+      "Alarms if MaxTripStalenessSeconds > 600s or datapoints go missing (evaluator stopped).",
+    metric: maxTripStalenessMetric,
+    threshold: 600,
+    comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+    evaluationPeriods: 2,
+    treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+  }
+);
+staleEvaluationAlarm.addAlarmAction(opsAlarmAction);
+staleEvaluationAlarm.addOkAction(opsAlarmAction);
+
+const lambdaErrorsAlarm = new cloudwatch.Alarm(
+  functionStack,
+  "FoglineEvaluatorErrorsAlarm",
+  {
+    alarmName: "fogline-evaluator-errors",
+    alarmDescription:
+      "Alarms if risk-evaluator Lambda records invocation errors in a 5-minute window.",
+    metric: backend.riskEvaluator.resources.lambda.metricErrors({
       period: Duration.minutes(5),
       statistic: "Sum",
     }),
     threshold: 1,
-    comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
-    evaluationPeriods: 3,
-    treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+    comparisonOperator:
+      cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+    evaluationPeriods: 1,
+    treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
   }
 );
-staleEvaluationAlarm.addAlarmAction(
-  new cloudwatch_actions.SnsAction(opsAlertsTopic)
-);
+lambdaErrorsAlarm.addAlarmAction(opsAlarmAction);
+lambdaErrorsAlarm.addOkAction(opsAlarmAction);
 
 const dlqAlarm = new cloudwatch.Alarm(
   functionStack,
@@ -104,7 +140,7 @@ const dlqAlarm = new cloudwatch.Alarm(
   {
     alarmName: "fogline-evaluator-dlq-depth",
     alarmDescription:
-      "Alarms when failed EventBridge evaluations are routed to fogline-evaluator-dlq.",
+      "Alarms when failed EventBridge or async Lambda evaluations reach fogline-evaluator-dlq.",
     metric: evaluatorDlq.metricApproximateNumberOfMessagesVisible({
       period: Duration.minutes(5),
       statistic: "Maximum",
@@ -116,7 +152,8 @@ const dlqAlarm = new cloudwatch.Alarm(
     treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
   }
 );
-dlqAlarm.addAlarmAction(new cloudwatch_actions.SnsAction(opsAlertsTopic));
+dlqAlarm.addAlarmAction(opsAlarmAction);
+dlqAlarm.addOkAction(opsAlarmAction);
 
 // 6. Expose custom infrastructure outputs to amplify_outputs.json
 backend.addOutput({
@@ -128,6 +165,7 @@ backend.addOutput({
     eventBridgeRuleName: fogPollRule.ruleName,
     evaluatorDlqName: evaluatorDlq.queueName,
     staleAlarmName: staleEvaluationAlarm.alarmName,
+    errorsAlarmName: lambdaErrorsAlarm.alarmName,
     dlqAlarmName: dlqAlarm.alarmName,
     awsRegion: infraStack.region,
   },
