@@ -11,7 +11,7 @@
 [![Region ap-southeast-2](https://img.shields.io/badge/Region-ap--southeast--2-334155?style=flat-square)](./docs/ARCHITECTURE-AND-COSTS.md)
 [![Open-Meteo CC BY 4.0](https://img.shields.io/badge/Weather-Open--Meteo_CC_BY_4.0-0284C7?style=flat-square)](https://open-meteo.com/)
 
-**Demo Video (< 3 min):** `TODO: [ADD_YOUTUBE_URL_AFTER_RECORDING]`  
+**Demo Video (< 3 min):** https://drive.google.com/file/d/1TAXXMPUsuoE2GxTEfvusiLFppb7LTjVq/view?usp=drivesdk  
 **[Open Live Dashboard](https://main.dy3m6l0h1cobn.amplifyapp.com)** · **[Read-Only Judge Replay (`/judge`)](https://main.dy3m6l0h1cobn.amplifyapp.com/judge)** · **[Sanitized Evidence (`/evidence`)](https://main.dy3m6l0h1cobn.amplifyapp.com/evidence)**
 
 <!-- TODO: Swap the hero visual below once a live dashboard screenshot is placed at ./public/evidence/alert-email-and-dashboard.png -->
