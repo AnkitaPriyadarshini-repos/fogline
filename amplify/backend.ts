@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { defineBackend } from "@aws-amplify/backend";
 import { Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
@@ -9,12 +10,14 @@ import * as destinations from "aws-cdk-lib/aws-lambda-destinations";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import * as sqs from "aws-cdk-lib/aws-sqs";
-import {
+import { riskEvaluator } from "./functions/risk-evaluator/resource";
+
+const require = createRequire(import.meta.url);
+const {
   STALENESS_METRIC_DIMENSIONS_MAP,
   STALENESS_METRIC_NAME,
   STALENESS_METRIC_NAMESPACE,
-} from "../src/lib/staleness-metric";
-import { riskEvaluator } from "./functions/risk-evaluator/resource";
+} = require("../src/lib/staleness-metric") as typeof import("../src/lib/staleness-metric");
 
 const backend = defineBackend({
   riskEvaluator,
