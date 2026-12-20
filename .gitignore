@@ -17,12 +17,17 @@ amplify_outputs.json
 
 # misc
 .DS_Store
+Thumbs.db
+Desktop.ini
 *.pem
+*.key
+.aws/
+credentials.json
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-.env*.local
-.env
+.env*
+!.env.example
 
 # typescript
 *.tsbuildinfo
