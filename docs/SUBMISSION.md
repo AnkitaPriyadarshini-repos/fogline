@@ -1,45 +1,82 @@
-# Fogline — Hackathon & AWS Builder Center Submission Draft
+# Fogline — Winter Hacks (Bharat Builds) Submission Pack
 
-## One-Line Pitch
-Fogline is an event-driven winter fog delay engine for multi-leg Indian railway journeys on AWS (`Amplify Gen 2`, `EventBridge`, `Lambda`, `DynamoDB`, `SNS`, `SQS`, `CloudWatch`) that calculates connection risk deterministically, selects the earliest viable recovery train, and suppresses duplicate alerts using atomic DynamoDB locks.
+> **Links:** Live App `https://main.dy3m6l0h1cobn.amplifyapp.com` · Read-Only Judge Replay `/judge` · Sanitized Evidence `/evidence` · Demo Video `TODO: [ADD_YOUTUBE_URL_AFTER_RECORDING]`
 
 ---
 
-## Problem
-Winter dense fog across the Indo-Gangetic belt (`CNB`, `LKO`, `MB`, `NDLS`, `HWH`) regularly delays long-distance trains by 45–180+ minutes. Passengers traveling on **separate tickets (broken journeys)**—where Ticket 1 ends at the junction and Ticket 2 is a separate booking—lose their second ticket when a transfer collapses late at the junction, after same-day alternatives are already gone.
+## 50-Word Summary
+Fogline is an event-driven AWS monitoring engine for Indian railway passengers traveling on separate tickets across winter fog corridors. It evaluates connection margins deterministically before transfer junctions, surfaces the earliest viable fallback train, combines live Open-Meteo junction visibility with replayable scenario controls, and enforces per-cycle DynamoDB alert deduplication (`59` automated tests).
 
-## Solution
-Fogline monitors multi-leg separate-ticket rail corridors continuously:
-1. **Deterministic Connection Risk:** Evaluates `effectiveBufferMin = (leg2ScheduledDep - (leg1ScheduledArr + delayMin)) - stationTransferMin` and `netMarginMin = effectiveBufferMin - personalBufferMin` (`SAFE >= 20`, `WATCH 0..19`, `MISS_LIKELY < 0`), pausing alerts once Leg 1 arrives (`Leg 1 arrived; connection window closed`).
-2. **Automatic Fallback Selection:** When `MISS_LIKELY` hits, picks the earliest Leg 2 candidate departing at least `stationTransferMin + 15m` post-arrival (`connectionMarginMin = arrivalAfterTransferMin - stationTransferMin - personalBufferMin`).
-3. **Actionable Traveler Tools:** Provides RFC-5545 `.ics` calendar export, localized alert previews (`English`, `हिन्दी`, `ଓଡ଼ିଆ`) advising passengers to check IRCTC rules for rebooking/cancellation, WhatsApp share links, and booking-text parsing (`POST /api/trips/parse-pnr`).
+---
+
+## 150-Word Summary
+Passengers traveling across India on separate tickets—where Ticket 1 ends at a junction like Howrah, Kanpur Central, or Moradabad and Ticket 2 is booked independently—have no built-in protection when winter fog delays Leg 1. Discovering a collapsed transfer after arrival leaves them stranded with missed onward bookings.
+
+Fogline addresses this on AWS Amplify Gen 2 (`ap-southeast-2`). An EventBridge 5-minute schedule invokes a `risk-evaluator` Lambda backed by DynamoDB (`FoglineTrips`) to compute `effectiveBufferMin` and `netMarginMin` (`SAFE >= 20`, `WATCH 0..19`, `MISS_LIKELY < 0`). When a connection becomes `MISS_LIKELY`, Fogline selects the earliest viable fallback train subtracting both station transfer and personal buffers, dispatches real Amazon SNS email alerts (`fogline-alerts`), prevents spam via per-cycle DynamoDB conditional locks and a `10/hr` cap, overlays live Open-Meteo visibility (`CC BY 4.0`), and isolates CloudWatch/SQS DLQ alarms onto `fogline-ops-alerts`.
+
+---
+
+## 400-Word Description
+### Problem: Broken-Journey Connection Blindness
+Long-distance rail travel across North and East India frequently requires passengers to piece together two independent bookings across hub junctions (`BBS → HWH → NDLS`, `HWH → CNB → NDLS`, `LKO → MB → DEC`). When winter fog pushes Leg 1 past schedule, plain delay notifications only report how late the first train is running—they do not compute whether your second independent ticket is still makeable after station transfer walking time and a personal buffer, or which next train remains viable.
+
+### Event-Driven Architecture & Deterministic Risk Math
+Fogline models each corridor with a transparent deterministic pipeline rather than an opaque prediction box:
+1. **Risk Calculation (`src/lib/risk-engine.ts`):** Computes `effectiveBufferMin = (leg2ScheduledDep - (leg1ScheduledArr + currentDelayMin)) - stationTransferMin` and `netMarginMin = effectiveBufferMin - personalBufferMin`. Classification is threshold-driven (`SAFE >= 20m`, `WATCH 0..19m`, `MISS_LIKELY < 0m`), alongside a sigmoid risk indicator scaled by assumed corridor fog multipliers.
+2. **Earliest Viable Recovery (`selectEarliestFallbackTrain`):** On `MISS_LIKELY`, selects the first Leg 2 candidate departing at least `stationTransferMin + 15m` after projected arrival, presenting net margin with personal buffer subtracted, one-click `.ics` calendar export, and localized English / हिन्दी / ଓଡ଼ିଆ alert text.
+3. **Serverless Execution & Durability (`amplify/backend.ts`):** Every 5 minutes, EventBridge triggers `risk-evaluator` Lambda, emitting CloudWatch Embedded Metric Format (`MaxTripStalenessSeconds`). Trip states, the server-side scenario anchor (`config#scenario-anchor`), durable `sentAlerts` receipts (never evicted by the 12-entry `auditTrail` rotation), per-journey-cycle `PutCommand` locks (`dedupe#<tripId>#<IST-date>#bucket-<n>`), and the atomic `10/hr` SNS publish cap live in DynamoDB `FoglineTrips`.
+4. **Honest Telemetry & Safety Boundaries:** Junction weather visibility and humidity come live from Open-Meteo (`Live now`), clearly separated from fixed-cycle `Scenario fog event at HH:MM IST (not now)` delay replays and `approximate` timetables (`docs/TIMETABLES.md`). Read-only `/judge` and `/evidence` pages let judges verify math, alarms, and test results (`59 / 59` passing across `14` Vitest suites) without consuming quotas or secrets.
 
 ---
 
 ## AWS Services & Why Each Was Chosen
-- **AWS Amplify Hosting (`WEB_COMPUTE`) & Gen 2:** Hosts Next.js 15 App Router SSR and API routes with least-privilege `FoglineAmplifyComputeRole` IAM permissions.
-- **Amazon DynamoDB (`FoglineTrips`, `PAY_PER_REQUEST`):** Persists trip states, server-side scenario anchor (`config#scenario-anchor`), durable `sentAlerts` receipts with IST `cycleId` (never erased by re-anchoring and immune to 12-entry `auditTrail` rotation), per-journey-cycle conditional dedupe locks (`attribute_not_exists(id) OR expiresAt < :nowSec`), and the hourly SNS publish cap (`sns-cap#YYYY-MM-DDTHH`).
-- **Amazon EventBridge (`fogline-5min-fog-poll`, `rate(5 minutes)`):** Periodically invokes `risk-evaluator` Lambda across monitored corridors with `retryAttempts: 2` and DLQ fallback.
-- **AWS Lambda (`risk-evaluator`):** Evaluates trips on schedule and manual/webhook triggers, emitting `Fogline/Evaluator MaxTripStalenessSeconds` via CloudWatch EMF logs.
-- **Amazon SQS (`fogline-evaluator-dlq`):** Captures failed EventBridge deliveries and async Lambda `onFailure` invocations (`14d` retention).
-- **Amazon SNS (`fogline-alerts` & `fogline-ops-alerts`):** Isolates passenger notifications (`fogline-alerts`) from operational CloudWatch alarms (`fogline-ops-alerts`).
-- **Amazon CloudWatch:** Monitors `MaxTripStalenessSeconds > 600s` (`treatMissingData: BREACHING`), Lambda `Errors`, and DLQ visible message depth, notifying `fogline-ops-alerts` on Alarm and OK transitions.
+
+| Service | Resource / Role | Why This Service |
+| :--- | :--- | :--- |
+| **AWS Amplify Hosting (`WEB_COMPUTE`)** | Next.js 15 App Router SSR & API routes | Zero-server hosting with branch CI/CD and least-privilege `FoglineAmplifyComputeRole` SSR credentials. |
+| **Amazon DynamoDB** | `FoglineTrips` (`PAY_PER_REQUEST`) | Single-digit-ms persistence for trips, scenario anchors, durable `sentAlerts`, per-cycle conditional locks, and the `10/hr` SNS cap with zero idle cost. |
+| **Amazon EventBridge** | `fogline-5min-fog-poll` (`rate(5 minutes)`) | Managed serverless cron with built-in retries (`retryAttempts: 2`) and DLQ routing for failed scheduled triggers. |
+| **AWS Lambda** | `risk-evaluator` | Scales to zero between 5-minute scans, evaluates connection margins centrally, and emits EMF staleness metrics to CloudWatch. |
+| **Amazon SQS** | `fogline-evaluator-dlq` (`14d` retention) | Guarantees no silent dropped failures from EventBridge delivery errors or async Lambda `onFailure` events. |
+| **Amazon SNS** | `fogline-alerts` & `fogline-ops-alerts` | Decouples passenger disruption emails (`snsMessageId` receipts) cleanly from infrastructure alarm notifications. |
+| **Amazon CloudWatch** | `fogline-stale-evaluations`, `fogline-evaluator-errors`, `fogline-evaluator-dlq-depth` | Alerts operators when evaluations stall (`> 600s`, `BREACHING`), Lambda throws, or failed jobs land in the DLQ. |
 
 ---
 
 ## What Is Real vs. Simulated
-- **Real / Live:** AWS Amplify SSR runtime, DynamoDB `FoglineTrips` persistence & conditional locks, Lambda `risk-evaluator` invocations, EventBridge 5m schedule, real Amazon SNS email delivery (`snsMessageId`), SQS DLQ / CloudWatch alarms, and live junction visibility/humidity labeled **`Live now · Open-Meteo`** (CC BY 4.0, 5m cache).
-- **Simulated / Approximate / Scenario:** Train running delays and fog replay (`NTES` has no public API, modeled via signed webhook `POST /api/webhook`); explicit **`Scenario fog event at HH:MM IST (not now)`** labels separate replay times from live weather; deterministic heuristic delay escalation (`fog-forecast.ts`, not ML); corridor fog multipliers (heuristic assumptions awaiting calibration). All 16 seeded and fallback train timetables carry `timetableBasis: "approximate"` (see [docs/TIMETABLES.md](./TIMETABLES.md)), verified against **53 / 53 passing** Vitest unit/route tests across 12 suites.
+- **Real:** Amplify SSR + API routes in `ap-southeast-2`, DynamoDB `FoglineTrips` persistence & conditional locks, EventBridge 5-minute schedule, Lambda `risk-evaluator` runs + EMF metrics, real Amazon SNS emails returning `snsMessageId`, SQS DLQ & CloudWatch alarms, and live Open-Meteo visibility/humidity (`5m` cache, `"Live weather unavailable"` fallback on error).
+- **Simulated / Approximate:** Train running delays and fog escalation replay (NTES lacks a public API, modeled via signed `POST /api/webhook` and replay buttons), deterministic `+30m / +60m / +90m` delay heuristics (`src/lib/fog-forecast.ts`), and `approximate` train timetables (`docs/TIMETABLES.md`).
 
 ---
 
-## Security & Resilience Choices
-- **Fail-Closed Ingestion Auth:** `POST /api/webhook` and `/api/ingest/webhook` enforce `X-Fogline-Signature` HMAC-SHA256 verification via `crypto.timingSafeEqual` (`401` when unsigned or unconfigured).
-- **UI Abuse Friction vs. Hard Publish Cap:** Interactive demo endpoints (`/api/poll`, `/api/simulate`, `/api/reanchor`, `POST /api/trips`) require either `X-Fogline-Signature` or a rotating 30m `X-Fogline-Ui-Token` + `8 req/min` edge limit (`429` + `Retry-After` + `resetAt`). `POST /api/reanchor` cannot publish to SNS and preserves `sentAlerts`, `alertLog`, and `alertCount` across cycles. This layer is **abuse friction, not authentication**; the true cost/inbox boundary is the **global durable DynamoDB 10/hr SNS publish cap** plus per-cycle conditional dedupe locks.
-- **Sanitized Public Read API:** `GET /api/trips` and `GET /api/health` strip diagnostics, ARNs, AWS account IDs, and recipient email addresses.
+## Security & Reliability Choices
+- **Fail-Closed External Ingestion:** `POST /api/webhook` and `/api/ingest/webhook` enforce `HMAC-SHA256` `X-Fogline-Signature` (`crypto.timingSafeEqual`) and reject unsigned requests or missing `WEBHOOK_SECRET` with HTTP `401`.
+- **Abuse Friction vs. Real Cost Boundary:** UI trigger routes (`/api/poll`, `/api/simulate`, `/api/reanchor`, `POST /api/trips`) enforce SSR-minted 30m `X-Fogline-Ui-Token` + `8 req/min` DynamoDB counters (`429` + `Retry-After` + `resetAt`). Because public viewers can fetch fresh page-load tokens, this is documented honestly as **abuse friction, not authentication**—the real spam/cost barrier is the global `10/hr` DynamoDB SNS cap and per-cycle dedupe locks.
+- **Sanitized Public Read API:** `GET /api/trips`, `GET /api/health`, `/judge`, and `/evidence` expose zero ARNs, AWS account identifiers, recipient emails, or internal diagnostics.
+- **Lifecycle Safety:** `POST /api/reanchor` cannot publish to SNS and never clears `sentAlerts`, `alertLog`, or `alertCount`; once Leg 1 arrives at the junction (`Leg 1 arrived; connection window closed`), connection alerts stop automatically.
 
 ---
 
-## Estimated Cost & Roadmap
-- **Cost:** `$0.00 / mo` under AWS Free Tier at demo scale; `approx. $0.85–$1.50 / mo` per 1,000 monitored trips (`approx. $6–$14 / mo` at 10,000 trips). See [docs/ARCHITECTURE-AND-COSTS.md](./ARCHITECTURE-AND-COSTS.md).
-- **Region & Production Roadmap:** Provisioned in `ap-southeast-2` (Sydney) for the hackathon sandbox; production Indian deployment targets `ap-south-1` (Mumbai) for Indian data residency and lower regional latency, Cognito user auth, DynamoDB TTL + GSI query partitioning, commercial IMD/METAR weather feed, and TRAI DLT registration for Indian SMS.
+## What We Would Do With More Time
+1. **Licensed live rail telemetry adapter:** Swap the signed generic webhook simulation layer for an authorized Indian Railways / commercial running-status feed through the same ingestion interface.
+2. **Historical delay calibration:** Calibrate the assumed corridor multipliers (`MB 1.30x`, `CNB 1.25x`, `HWH 1.12x`) and heuristic forecast rates against multi-winter fog delay datasets.
+3. **Mumbai (`ap-south-1`) migration:** Deploy the full Amplify Gen 2 stack in `ap-south-1` for Indian data residency and lower regional latency.
+4. **TRAI DLT-compliant SMS & WhatsApp dispatch:** Complete entity/template DLT registration in India so localized English/हिन्दी/ଓଡ଼ିଆ alerts deliver over SMS/WhatsApp alongside email.
+5. **Cognito per-user journeys & DynamoDB scale keys:** Add Amazon Cognito user accounts, DynamoDB TTL on `expiresAt`, and GSI partitioning to replace table scans at scale.
+
+---
+
+## Judge FAQ
+
+- **Is the data real?**  
+  Weather visibility/humidity (`Open-Meteo`) and all AWS execution (Amplify SSR, DynamoDB writes/locks, EventBridge 5m cron, Lambda invocations, real SNS email `snsMessageId`, CloudWatch alarms) are real and live. Train delays and timetable clocks are simulated/approximate scenario data because Indian Railways NTES does not expose a public live API.
+- **How do you avoid alert spam?**  
+  Three layers: (1) threshold transitions (`SAFE/WATCH -> MISS_LIKELY`) plus a `>= 30m` worsening gate that cuts off once Leg 1 arrives; (2) per-journey-cycle DynamoDB `PutCommand` conditional locks (`dedupe#<tripId>#<IST-date>#bucket-<n>`) so repeated 5-minute polls return `ConditionalCheckFailedException` cleanly; and (3) a global durable `10/hr` DynamoDB SNS cap (`sns-cap#YYYY-MM-DDTHH`).
+- **What if SNS or Lambda fails?**  
+  EventBridge retries delivery twice (`retryAttempts: 2`), failed async Lambda runs route via `onFailure` to SQS `fogline-evaluator-dlq`, CloudWatch alarms (`fogline-evaluator-errors`, `fogline-evaluator-dlq-depth`, `fogline-stale-evaluations` `> 600s` `BREACHING`) fire to the isolated `fogline-ops-alerts` topic, and the Open-Meteo client falls back cleanly to `"Live weather unavailable"` on timeout.
+- **Why a heuristic and not ML?**  
+  Without an authorized historical winter delay dataset in this sandbox, an ML model would be uncalibrated black-box guesswork. A deterministic formula guarantees reproducible margins (`SAFE >= 20`, `WATCH 0..19`, `MISS_LIKELY < 0`), unit-tested boundaries, and transparent reasoning passengers can inspect line-by-line on `/judge`.
+- **What does it cost at 10,000 corridors?**  
+  Sandbox traffic stays at `$0.00/mo` under AWS Free Tier; at 10,000 monitored corridors/month, serverless usage estimates **`$6–$14 / month`** (DynamoDB `approx. 8.6M` ops `approx. $2.50`, Lambda `approx. $1.50`, SNS `approx. $0.50–$2.00`, plus Amplify SSR), with line-item assumptions documented in [ARCHITECTURE-AND-COSTS.md](./ARCHITECTURE-AND-COSTS.md).
+- **Why is the region Sydney (`ap-southeast-2`)?**  
+  The Amplify Gen 2 hackathon sandbox was provisioned in `ap-southeast-2`; migrating the CDK/Amplify deployment to `ap-south-1` (Mumbai) is a single-region redeployment step on our production roadmap.

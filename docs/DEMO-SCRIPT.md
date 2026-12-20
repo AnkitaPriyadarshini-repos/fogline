@@ -1,77 +1,67 @@
-# Fogline Hackathon Demo Script (< 3 Minutes · Target 2:45)
+# Fogline Demo Script v2 (`2:30` Full Walkthrough + `30s` Teaser Cut)
 
-> **Before Recording:** Click **Reset** on `BBS → HWH → NDLS` first so the board starts cleanly with 1 `MISS_LIKELY` (`LKO → MB → DEC`), 1 `WATCH` (`HWH → CNB → NDLS`), and 1 `SAFE` (`BBS → HWH → NDLS`). Record strictly in order: **reset → trigger → inbox → re-trigger for `DEDUPLICATED`** (never click `Re-anchor` mid-take). Have Gmail, CloudWatch alarm proof screenshots (with your ops email address cropped or blurred), and a terminal window open side-by-side. Do **not** expose `WEBHOOK_SECRET`, `UI_ACTION_SECRET`, ops emails, or AWS account IDs on screen.
-
----
-
-## 0:00 – 0:20 · Problem Statement (20s)
-**Visual:** Hold on `https://main.dy3m6l0h1cobn.amplifyapp.com` showing the Midnight Rail header and 3 corridor cards.  
-**Voiceover:**  
-"Every December and January, dense fog across North and East India silently pushes connecting trains hours past schedule. Passengers traveling on **separate tickets**—broken journeys where Leg 1 ends at the junction and Leg 2 is booked independently—usually discover too late that their second ticket is at risk, when same-day alternatives are gone. **Fogline** is an event-driven AWS monitoring engine that tracks connection margins in real time and alerts passengers with the earliest viable recovery train."
+## Pre-Recording Checklist
+1. Open `https://main.dy3m6l0h1cobn.amplifyapp.com` and verify `BBS → HWH → NDLS` starts at **Reset** (`SAFE`, `+5m` baseline, `+25m` net margin).
+2. Confirm the **10/hour SNS publish cap** has headroom (`alertCount` resets safely; run at most **one dry run** beforehand so inbox & cap stay clean).
+3. Record strictly in order: **reset → trigger → inbox → re-trigger for `DEDUPLICATED`**. Do **not** click `Re-anchor` mid-take (so timetable clocks stay identical between card and email).
+4. Have Gmail open in a second tab with **any ops/personal email address cropped or blurred**, plus your terminal ready for `scripts/verify-live.sh`. Never show `WEBHOOK_SECRET`, `UI_ACTION_SECRET`, or AWS account IDs.
 
 ---
 
-## 0:20 – 0:45 · Separate-Ticket Context, Signal Legend & Approximate Timetables (25s)
-**UI Clicks:**
-- Point to the **`Who is this for`** separate-tickets header note and the **`Signal Legend`** (`LIVE (now)` vs `SCENARIO (placed on timetable)`).
-- Point to **`Journey type: separate tickets`**, **`Timetable: approximate`** (tooltip linking to `docs/TIMETABLES.md`), **`Live now · Open-Meteo`**, and **`Scenario fog event at HH:MM IST (not now)`** on the cards.
-- Pause briefly on **`HWH → CNB → NDLS`** (approximate overnight `12305` `14:05 → 04:45` connecting to morning `12033` `06:00 → 11:20`) and click **`Demo controls`** (`?` pill).
+## Timed `2:30` Script
 
-**Voiceover:**  
-"Notice two things right away: first, Fogline is built for passengers on **separate tickets** who lose unprotected onward bookings. Second, **weather is live; the fog event is a replayed scenario placed on the timetable**, and all timetables are clearly labeled **approximate**—advising passengers to confirm live timings on NTES or the IRCTC app."
+### `0:00 – 0:20` · Problem & Separate-Ticket Hook (`20s`)
+- **Visual:** Full view of `https://main.dy3m6l0h1cobn.amplifyapp.com`.
+- **Caption:** `Broken journeys on separate tickets have zero delay protection.`
+- **Voiceover:**  
+  "Every winter, fog across North and East India silently delays long-distance trains by hours. Passengers traveling on separate tickets—where Leg 1 ends at a junction and Leg 2 is a separate booking—often realize too late that their connection collapsed. **Fogline** computes transfer risk early on AWS and recommends the earliest viable recovery train."
 
----
+### `0:20 – 0:45` · Read-Only Judge Replay & Live vs. Scenario Clarity (`25s`)
+- **Visual:** Open `/judge` (`REPLAY: no alerts are sent from this page`) → point to `Live now` Open-Meteo badge vs. `Scenario fog event placed on the timetable` badge → click `+15m` then `+45m` cleanly.
+- **Caption:** `Live weather · Simulated timetable (approximate)`
+- **Spoken sentence (exact):**  
+  **"Weather is live; the fog event is a replayed scenario placed on the timetable."**  
+  "Here on our read-only `/judge` replay, clicking `+15m` flips `BBS → HWH → NDLS` from `SAFE` to `WATCH` (`+10m` margin), and `+45m` pushes it into `MISS_LIKELY`, surfacing fallback train `12273` with zero rate-limit or SNS noise."
 
-## 0:45 – 1:15 · Trigger Fog Delay (`SAFE` → `WATCH` → `MISS_LIKELY`) & Recovery Train (30s)
-**UI Clicks:**
-- Switch toggle to **`AWS Ops`** (briefly inspect formula/volatility if helpful).
-- On **`BBS → HWH → NDLS`** (starts at `SAFE`, `+5m` baseline, `+25m` net margin):
-  1. Click **`+15m`** once (`+20m` delay, `+10m` net margin) → show transition **`SAFE` → `WATCH`**.
-  2. Click **`+45m`** once (`+65m` delay, `-35m` net margin) → show transition **`WATCH` → `MISS_LIKELY`**.
-- Point to:
-  1. Indigo **Recovery Option Active** panel surfacing **`12273`** (`+20m` net margin), **`Add to Calendar (.ics)`**, and **`Share on WhatsApp`**
-  2. **Execution Trace** strip showing `Event ID`, `DynamoDB FoglineTrips` write timestamp, `Lambda` duration (ms), conditional lock (`SENT · conditional write acquired`), and real **`snsMessageId`**.
+### `0:45 – 1:15` · Live AWS Pipeline Trigger (`+15m` → `+45m`) (`30s`)
+- **Visual:** Switch to the live dashboard `/` (`AWS Ops` view) → on `BBS → HWH → NDLS`:
+  1. Click **`+15m`** → visibly show **`SAFE` → `WATCH`** (`+10m` margin).
+  2. Click **`+45m`** → visibly show **`WATCH` → `MISS_LIKELY`**, fallback **`12273`** (`+20m` net margin), **`Add to Calendar (.ics)`**, and the **Execution Trace** strip (`Event ID`, `DynamoDB FoglineTrips`, `Lambda`, `SENT · conditional write acquired`, and **`snsMessageId`**).
+- **Caption:** `Live AWS Lambda -> DynamoDB -> Amazon SNS (ap-southeast-2)`
+- **Voiceover:**  
+  "On the live console, `+15m` moves Bhubaneswar–Howrah–Delhi into `WATCH`, and `+45m` fires the real pipeline: Amplify SSR invokes `risk-evaluator` Lambda, persists state in DynamoDB, recommends `12273`, and logs the live `snsMessageId` right here in Execution Trace."
 
-**Voiceover:**  
-"When we add a `+15m` fog delay on `BBS → HWH → NDLS`, it shifts cleanly from `SAFE` to `WATCH`. Adding `+45m` pushes it into `MISS_LIKELY`: Next.js SSR invokes our `risk-evaluator` Lambda, writes state to DynamoDB, surfaces fallback train `12273` subtracting both station transfer and personal buffers, and logs the real `snsMessageId` right here in the Execution Trace."
+### `1:15 – 1:35` · Matching Real Gmail SNS Alert (`20s`)
+- **Visual:** Switch to Gmail tab (recipient/ops address cropped) showing **`[FOGLINE ALERT] BBS → HWH → NDLS`**, highlighting matching **subject line and exact IST projected arrival & fallback departure times** (cross-checked against the dashboard; `snsMessageId` stayed on the Execution Trace).
+- **Caption:** `Real Amazon SNS delivery matching dashboard IST clocks`
+- **Voiceover:**  
+  "Switching to Gmail, here is the live Amazon SNS email—matching the dashboard subject line, separate-booking warning, and exact IST projected arrival and fallback departure times."
 
----
+### `1:35 – 1:55` · Deduplication (`DEDUPLICATED`) & Evidence Page (`20s`)
+- **Visual:** Back on dashboard, click **`+15m`** (or **`Sync`**) on `BBS → HWH → NDLS` → point to **`DEDUPLICATED`** (`0` duplicate emails sent), then open `/evidence` showing the architecture SVG, Well-Architected table, CloudWatch alarm thresholds, and `59/59` test summary.
+- **Caption:** `Per-cycle DynamoDB lock + 10/hr cap prevents spam`
+- **Voiceover:**  
+  "Re-triggering in the same daily journey cycle is atomically suppressed by DynamoDB conditional locks (`DEDUPLICATED`) plus a global 10-per-hour SNS cap. And `/evidence` collects our architecture diagram, Well-Architected mapping, CloudWatch DLQ/staleness alarms, and `59` automated tests."
 
-## 1:15 – 1:35 · Real SNS Alert Email & Matching Clock Times (20s)
-**Visual:** Switch briefly to your **Gmail inbox** (keeping any recipient/ops email address cropped or blurred if visible) displaying the newly received **`[FOGLINE ALERT] BBS → HWH → NDLS`** email, matching the dashboard by **subject line and exact IST projected arrival & fallback departure times** (note: `snsMessageId` is verified on the dashboard Execution Trace / Alert Drawer).  
-**Voiceover:**  
-"And here in Gmail is the matching `[FOGLINE ALERT] BBS → HWH → NDLS` email delivered by Amazon SNS `fogline-alerts`—explicitly noting the separate booking, advising to check IRCTC rules, and matching the exact IST projected arrival and fallback train departure times on the dashboard."
+### `1:55 – 2:15` · Live Read-Only Security & Parity Script (`20s`)
+- **Visual:** Terminal running (no secrets or `curl` tokens on screen):
+  ```bash
+  bash scripts/verify-live.sh "https://main.dy3m6l0h1cobn.amplifyapp.com"
+  ```
+- **Caption:** `All unsigned mutations fail closed (401) · Zero leaked secrets`
+- **Voiceover:**  
+  "Running `scripts/verify-live.sh` proves without any secrets that all unsigned mutating routes fail closed with HTTP `401`, `alertCount` matches `alertLog` parity, every corridor evaluated under 10 minutes, and zero ARNs, account IDs, or emails leak."
 
----
-
-## 1:35 – 1:55 · Deduplication (`DEDUPLICATED`) & Live AWS Architecture Modal (20s)
-**UI Clicks:**
-- Re-trigger **`+15m`** (or click **`Sync`**) on `BBS → HWH → NDLS` → point out `Execution Trace` showing **`DEDUPLICATED`** (`0` duplicate emails sent, since worsening `< 30m` stays locked in the same daily cycle).
-- Click **`Architecture`** in the top bar.
-
-**Voiceover:**  
-"Re-triggering or re-polling in the same journey cycle does not spam the passenger's inbox—DynamoDB conditional locking suppresses duplicates (`DEDUPLICATED`). And in the Architecture view, EventBridge polls `risk-evaluator` Lambda every 5 minutes, backed by `FoglineTrips`, our 10/hour SNS cap, an SQS Dead-Letter Queue (`fogline-evaluator-dlq`), and a separate `fogline-ops-alerts` topic."
-
----
-
-## 1:55 – 2:15 · Live Read-Only & Fail-Closed Auth Script (20s)
-**Terminal Command:** Run (never paste `curl` commands containing secrets on screen):
-```bash
-bash scripts/verify-live.sh "https://main.dy3m6l0h1cobn.amplifyapp.com"
-```
-**Voiceover:**  
-"Our read-only live audit script confirms without any secrets that all unsigned `POST` calls to `/api/poll`, `/api/simulate`, `/api/reanchor`, and `/api/webhook` fail closed with HTTP `401`, every trip's `alertCount` matches `alertLog`, `lastEvaluatedAt` stays fresh under 10 minutes, and `GET /api/trips` leaks zero ARNs, account IDs, or email addresses—all green `PASS:` checks backed by `53/53` Vitest unit checks."
-
----
-
-## 2:15 – 2:30 · Alarm & DLQ Proof Screenshots (15s)
-**Visual:** Show CloudWatch **`In alarm`** screenshots (`fogline-evaluator-dlq-depth` after async `forceDlqTest`, and `fogline-stale-evaluations` `> 600s` `BREACHING`) + `fogline-ops-alerts` email notification (**keep the ops email address cropped or blurred**).  
-**Voiceover:**  
-"Operational health stays isolated on `fogline-ops-alerts`—here are our `fogline-evaluator-dlq-depth` and `fogline-stale-evaluations` alarms firing into our ops alert inbox during verification drills."
+### `2:15 – 2:30` · Honest Limitations & Reset Close (`15s`)
+- **Visual:** Click **`Reset`** on `BBS → HWH → NDLS` so all three corridors return to clean baseline.
+- **Caption:** `No public NTES feed · Deterministic heuristic · Mumbai ap-south-1 planned`
+- **Voiceover:**  
+  "To stay transparent on scope: weather is live, the fog event is a replayed scenario placed on an approximate timetable because NTES has no public API, scoring uses deterministic heuristics rather than ML, and Mumbai `ap-south-1` with TRAI DLT SMS is next. Thank you."
 
 ---
 
-## 2:30 – 2:50 · Honest Limitations & Close (20s)
-**UI Clicks:** Click **`Reset`** on `BBS → HWH → NDLS` so the board finishes clean.  
-**Voiceover:**  
-"To be honest about limitations: Indian Railways NTES has no public live API, so delay ingestion uses a signed generic webhook and simulated scenario timelines; risk scoring and projections are deterministic heuristics rather than ML; timetables are approximate; and Mumbai `ap-south-1` with TRAI DLT compliance is planned for production. Thank you—this is Fogline."
+## `30s` Teaser Cut (For Social / Short Pitch)
+- **`0:00 – 0:08`:** *"Fog delays break separate-ticket Indian rail transfers. **Fogline** tracks margins before the junction on AWS."* (Visual: Dashboard 3 corridors)
+- **`0:08 – 0:18`:** *"Click `+15m` then `+45m`: `SAFE` becomes `WATCH`, then `MISS_LIKELY`, surfacing fallback `12273` and dispatching a real Amazon SNS alert."* (Visual: `+15m -> +45m` + Indigo Recovery + `snsMessageId`)
+- **`0:18 – 0:25`:** *"Weather is live via Open-Meteo; scenarios replay cleanly with per-cycle DynamoDB dedupe locks and a 10/hr cap."* (Visual: Gmail alert + `DEDUPLICATED` trace)
+- **`0:25 – 0:30`:** *"Explore `/judge` and `/evidence` live on AWS Amplify."* (Visual: `/evidence` architecture SVG)
