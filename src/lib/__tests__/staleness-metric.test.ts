@@ -36,6 +36,7 @@ describe("staleness-metric: MaxTripStalenessSeconds & CloudWatch EMF", () => {
       };
       Service: string;
       MaxTripStalenessSeconds: number;
+      [key: string]: unknown;
     };
 
     expect(emf._aws.Timestamp).toBe(nowMs);
@@ -57,11 +58,12 @@ describe("staleness-metric: MaxTripStalenessSeconds & CloudWatch EMF", () => {
     });
     expect(emf[STALENESS_METRIC_NAME]).toBe(720);
 
-    // Single-source-of-truth check: amplify/backend.ts imports and wires the exact same constants
+    // Single-source-of-truth check: amplify/backend.ts reads the shared JSON constants and wires them into CloudWatch
     const backendSource = fs.readFileSync(
       path.resolve(process.cwd(), "amplify/backend.ts"),
       "utf8"
     );
+    expect(backendSource).toContain("staleness-metric-constants.json");
     expect(backendSource).toContain("STALENESS_METRIC_NAMESPACE");
     expect(backendSource).toContain("STALENESS_METRIC_NAME");
     expect(backendSource).toContain("STALENESS_METRIC_DIMENSIONS_MAP");

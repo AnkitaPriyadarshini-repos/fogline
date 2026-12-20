@@ -1,0 +1,6 @@
+{
+  "namespace": "Fogline/Evaluator",
+  "metricName": "MaxTripStalenessSeconds",
+  "dimensionName": "Service",
+  "dimensionValue": "risk-evaluator"
+}

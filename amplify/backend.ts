@@ -1,4 +1,6 @@
-import { createRequire } from "node:module";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineBackend } from "@aws-amplify/backend";
 import { Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
@@ -12,12 +14,31 @@ import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import * as sqs from "aws-cdk-lib/aws-sqs";
 import { riskEvaluator } from "./functions/risk-evaluator/resource";
 
-const require = createRequire(import.meta.url);
-const {
-  STALENESS_METRIC_DIMENSIONS_MAP,
-  STALENESS_METRIC_NAME,
-  STALENESS_METRIC_NAMESPACE,
-} = require("../src/lib/staleness-metric") as typeof import("../src/lib/staleness-metric");
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const constantsFromHere = path.resolve(
+  currentDir,
+  "../src/lib/staleness-metric-constants.json"
+);
+const constantsFromCwd = path.resolve(
+  process.cwd(),
+  "src/lib/staleness-metric-constants.json"
+);
+const stalenessConstants = JSON.parse(
+  fs.readFileSync(
+    fs.existsSync(constantsFromHere) ? constantsFromHere : constantsFromCwd,
+    "utf8"
+  )
+) as {
+  namespace: string;
+  metricName: string;
+  dimensionName: string;
+  dimensionValue: string;
+};
+const STALENESS_METRIC_NAMESPACE = stalenessConstants.namespace;
+const STALENESS_METRIC_NAME = stalenessConstants.metricName;
+const STALENESS_METRIC_DIMENSIONS_MAP = {
+  [stalenessConstants.dimensionName]: stalenessConstants.dimensionValue,
+};
 
 const backend = defineBackend({
   riskEvaluator,

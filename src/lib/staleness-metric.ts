@@ -1,9 +1,11 @@
+import stalenessConstants from "./staleness-metric-constants.json";
 import type { TripRecord } from "./types";
 
-export const STALENESS_METRIC_NAMESPACE = "Fogline/Evaluator";
-export const STALENESS_METRIC_NAME = "MaxTripStalenessSeconds";
-export const STALENESS_METRIC_DIMENSION_NAME = "Service";
-export const STALENESS_METRIC_DIMENSION_VALUE = "risk-evaluator";
+export const STALENESS_METRIC_NAMESPACE = stalenessConstants.namespace;
+export const STALENESS_METRIC_NAME = stalenessConstants.metricName;
+export const STALENESS_METRIC_DIMENSION_NAME = stalenessConstants.dimensionName;
+export const STALENESS_METRIC_DIMENSION_VALUE =
+  stalenessConstants.dimensionValue;
 export const STALENESS_METRIC_DIMENSIONS_MAP: Record<string, string> = {
   [STALENESS_METRIC_DIMENSION_NAME]: STALENESS_METRIC_DIMENSION_VALUE,
 };
