@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 620" role="img" aria-label="Fogline AWS Event-Driven Architecture Diagram">
+  <defs>
+    <style>
+      .bg { fill: #0B1220; }
+      .grid { stroke: #1E293B; stroke-width: 1; }
+      .box { fill: #111A2E; stroke: #334155; stroke-width: 1.5; rx: 12; }
+      .box-aws { fill: #162038; stroke: #F59E0B; stroke-width: 1.5; rx: 12; }
+      .box-guard { fill: #1B1936; stroke: #6366F1; stroke-width: 1.5; rx: 12; }
+      .box-ops { fill: #1E1722; stroke: #EF4444; stroke-width: 1.5; rx: 12; }
+      .box-ext { fill: #102424; stroke: #10B981; stroke-width: 1.5; rx: 12; }
+      .title { fill: #F8FAFC; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 700; }
+      .sub { fill: #94A3B8; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 11px; }
+      .badge { fill: #FCD34D; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 700; }
+      .hdr { fill: #FFFFFF; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 18px; font-weight: 700; }
+      .hdr-sub { fill: #94A3B8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+      .arrow { stroke: #64748B; stroke-width: 2; fill: none; marker-end: url(#m-slate); }
+      .arrow-aws { stroke: #F59E0B; stroke-width: 2; fill: none; marker-end: url(#m-amber); }
+      .arrow-ext { stroke: #10B981; stroke-width: 2; fill: none; marker-end: url(#m-emerald); }
+      .arrow-dlq { stroke: #EF4444; stroke-width: 2; stroke-dasharray: 5 4; fill: none; marker-end: url(#m-red); }
+      .lbl { fill: #CBD5E1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 600; }
+    </style>
+    <marker id="m-slate" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 Z" fill="#64748B"/>
+    </marker>
+    <marker id="m-amber" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 Z" fill="#F59E0B"/>
+    </marker>
+    <marker id="m-emerald" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 Z" fill="#10B981"/>
+    </marker>
+    <marker id="m-red" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 Z" fill="#EF4444"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="620" class="bg" rx="16"/>
+
+  <!-- Title -->
+  <text x="28" y="38" class="hdr">FOGLINE · AWS Event-Driven Winter Fog Connection Engine</text>
+  <text x="28" y="58" class="hdr-sub">Region: ap-southeast-2 (Amplify Gen 2 sandbox) · Single-table DynamoDB · Isolated Passenger vs Ops SNS Topics</text>
+
+  <!-- External Weather Input (Top Left) -->
+  <rect x="28" y="88" width="240" height="84" class="box-ext"/>
+  <text x="44" y="112" class="badge" fill="#34D399">EXTERNAL INPUT (LIVE)</text>
+  <text x="44" y="132" class="title">Open-Meteo Weather API</text>
+  <text x="44" y="150" class="sub">Visibility &amp; humidity (5m cache · CC BY 4.0)</text>
+
+  <!-- Signed Webhook Ingress (Middle Left) -->
+  <rect x="28" y="218" width="240" height="88" class="box"/>
+  <text x="44" y="242" class="badge" fill="#A5B4FC">INGRESS · FAIL-CLOSED 401</text>
+  <text x="44" y="262" class="title">Signed Webhook (POST /api/webhook)</text>
+  <text x="44" y="280" class="sub">HMAC-SHA256 X-Fogline-Signature (20/min)</text>
+
+  <!-- EventBridge Cron (Bottom Left) -->
+  <rect x="28" y="360" width="240" height="88" class="box-aws"/>
+  <text x="44" y="384" class="badge">AMAZON EVENTBRIDGE</text>
+  <text x="44" y="404" class="title">fogline-5min-fog-poll</text>
+  <text x="44" y="422" class="sub">Scheduled cron every 5 min (retryAttempts: 2)</text>
+
+  <!-- Amplify SSR UI + API (Top Center) -->
+  <rect x="360" y="128" width="280" height="122" class="box"/>
+  <text x="378" y="152" class="badge" fill="#93C5FD">AWS AMPLIFY HOSTING (WEB_COMPUTE)</text>
+  <text x="378" y="172" class="title">Next.js 15 App Router SSR &amp; API</text>
+  <text x="378" y="192" class="sub">Dashboard (/) · Read-only /judge &amp; /evidence</text>
+  <text x="378" y="210" class="sub">UI tokens (8/min) · Sanitized GET /trips &amp; /health</text>
+  <text x="378" y="228" class="sub">IAM: FoglineAmplifyComputeRole</text>
+
+  <!-- Risk Evaluator Lambda (Bottom Center) -->
+  <rect x="360" y="352" width="280" height="110" class="box-aws"/>
+  <text x="378" y="376" class="badge">AWS LAMBDA</text>
+  <text x="378" y="396" class="title">risk-evaluator</text>
+  <text x="378" y="416" class="sub">Deterministic margin &amp; fallback evaluation</text>
+  <text x="378" y="434" class="sub">Emits EMF MaxTripStalenessSeconds metric</text>
+
+  <!-- DynamoDB FoglineTrips (Center Lower) -->
+  <rect x="360" y="502" width="280" height="90" class="box-aws"/>
+  <text x="378" y="526" class="badge">AMAZON DYNAMODB (PAY_PER_REQUEST)</text>
+  <text x="378" y="546" class="title">FoglineTrips</text>
+  <text x="378" y="566" class="sub">Trips · Anchor · Cycle Locks · 10/hr SNS Cap · sentAlerts</text>
+
+  <!-- SQS DLQ (Left-Bottom below EventBridge) -->
+  <rect x="28" y="502" width="240" height="90" class="box-ops"/>
+  <text x="44" y="526" class="badge" fill="#FCA5A5">AMAZON SQS DEAD-LETTER QUEUE</text>
+  <text x="44" y="546" class="title">fogline-evaluator-dlq</text>
+  <text x="44" y="566" class="sub">Failed EventBridge &amp; async Lambda (14d)</text>
+
+  <!-- Guard Box (Top Right-Center) -->
+  <rect x="720" y="138" width="160" height="106" class="box-guard"/>
+  <text x="734" y="162" class="badge" fill="#C7D2FE">PUBLISH GUARD</text>
+  <text x="734" y="182" class="title">10/hr SNS Cap</text>
+  <text x="734" y="200" class="sub">+ Per-Cycle DynamoDB</text>
+  <text x="734" y="216" class="sub">Conditional Lock</text>
+
+  <!-- SNS Passenger Topic (Top Far Right) -->
+  <rect x="920" y="138" width="172" height="106" class="box-aws"/>
+  <text x="934" y="162" class="badge">AMAZON SNS</text>
+  <text x="934" y="182" class="title">fogline-alerts</text>
+  <text x="934" y="202" class="sub">Passenger Emails</text>
+  <text x="934" y="218" class="sub">(Direct snsMessageId)</text>
+
+  <!-- CloudWatch Alarms (Bottom Right-Center) -->
+  <rect x="720" y="346" width="160" height="122" class="box-ops"/>
+  <text x="734" y="370" class="badge" fill="#FCA5A5">CLOUDWATCH ALARMS</text>
+  <text x="734" y="390" class="title">3 Ops Alarms</text>
+  <text x="734" y="408" class="sub">• stale &gt;600s BREACH</text>
+  <text x="734" y="424" class="sub">• evaluator Errors &gt;=1</text>
+  <text x="734" y="440" class="sub">• dlq-depth &gt;=1</text>
+
+  <!-- SNS Ops Topic (Bottom Far Right) -->
+  <rect x="920" y="358" width="172" height="98" class="box-ops"/>
+  <text x="934" y="382" class="badge" fill="#FCA5A5">AMAZON SNS (OPS)</text>
+  <text x="934" y="402" class="title">fogline-ops-alerts</text>
+  <text x="934" y="422" class="sub">Alarm &amp; OK Actions</text>
+  <text x="934" y="438" class="sub">(Isolated from riders)</text>
+
+  <!-- Arrows -->
+  <!-- Open-Meteo -> Amplify SSR -->
+  <path d="M 268 130 L 352 162" class="arrow-ext"/>
+  <text x="278" y="128" class="lbl">GET live</text>
+
+  <!-- Signed Webhook -> Amplify SSR -->
+  <path d="M 268 258 L 352 212" class="arrow"/>
+  <text x="274" y="268" class="lbl">HMAC JSON</text>
+
+  <!-- EventBridge -> Lambda -->
+  <path d="M 268 404 L 352 404" class="arrow-aws"/>
+  <text x="276" y="395" class="lbl">5m Cron</text>
+
+  <!-- EventBridge failures -> SQS DLQ -->
+  <path d="M 148 448 L 148 494" class="arrow-dlq"/>
+  <text x="156" y="478" class="lbl">Delivery fail</text>
+
+  <!-- Lambda failures -> SQS DLQ -->
+  <path d="M 360 444 L 276 520" class="arrow-dlq"/>
+  <text x="282" y="470" class="lbl">Async fail</text>
+
+  <!-- Amplify SSR <-> Lambda -->
+  <path d="M 500 250 L 500 344" class="arrow"/>
+  <text x="508" y="302" class="lbl">Simulate / Poll</text>
+
+  <!-- Lambda <-> DynamoDB -->
+  <path d="M 480 462 L 480 494" class="arrow-aws"/>
+  <path d="M 520 494 L 520 462" class="arrow-aws"/>
+  <text x="530" y="484" class="lbl">Read / Put</text>
+
+  <!-- Amplify SSR <-> DynamoDB (routed cleanly along right edge of center column) -->
+  <path d="M 640 220 C 680 220, 680 548, 648 548" class="arrow"/>
+  <text x="646" y="318" class="lbl">SSR State &amp; Cap</text>
+
+  <!-- Guard -> SNS passenger -->
+  <path d="M 640 185 L 712 185" class="arrow-aws"/>
+  <path d="M 880 185 L 912 185" class="arrow-aws"/>
+  <text x="646" y="176" class="lbl">MISS_LIKELY</text>
+
+  <!-- Lambda -> CloudWatch Alarms -->
+  <path d="M 640 404 L 712 404" class="arrow-aws"/>
+  <text x="646" y="395" class="lbl">EMF + Errors</text>
+
+  <!-- DLQ -> CloudWatch Alarms -->
+  <path d="M 268 585 C 620 612, 740 580, 775 476" class="arrow-dlq"/>
+  <text x="676" y="546" class="lbl">DLQ depth</text>
+
+  <!-- CloudWatch Alarms -> SNS Ops -->
+  <path d="M 880 407 L 912 407" class="arrow-dlq"/>
+</svg>

@@ -1,0 +1,79 @@
+{
+  "generatedAt": "2026-12-20T06:51:18.707Z",
+  "source": "vitest-json",
+  "totalSuites": 14,
+  "totalTests": 59,
+  "passedTests": 59,
+  "suites": [
+    {
+      "file": "risk-engine.test.ts",
+      "passed": 11,
+      "total": 11
+    },
+    {
+      "file": "store-durability.test.ts",
+      "passed": 8,
+      "total": 8
+    },
+    {
+      "file": "dedupe-lock.test.ts",
+      "passed": 5,
+      "total": 5
+    },
+    {
+      "file": "fog-forecast.test.ts",
+      "passed": 5,
+      "total": 5
+    },
+    {
+      "file": "webhook-auth.test.ts",
+      "passed": 5,
+      "total": 5
+    },
+    {
+      "file": "auth-routes.test.ts",
+      "passed": 4,
+      "total": 4
+    },
+    {
+      "file": "dlq-test-hook.test.ts",
+      "passed": 4,
+      "total": 4
+    },
+    {
+      "file": "fog-weather.test.ts",
+      "passed": 4,
+      "total": 4
+    },
+    {
+      "file": "evidence.test.ts",
+      "passed": 3,
+      "total": 3
+    },
+    {
+      "file": "judge-replay.test.ts",
+      "passed": 3,
+      "total": 3
+    },
+    {
+      "file": "ics-export.test.ts",
+      "passed": 2,
+      "total": 2
+    },
+    {
+      "file": "pnr-parser.test.ts",
+      "passed": 2,
+      "total": 2
+    },
+    {
+      "file": "staleness-metric.test.ts",
+      "passed": 2,
+      "total": 2
+    },
+    {
+      "file": "trip-view-model.test.ts",
+      "passed": 1,
+      "total": 1
+    }
+  ]
+}

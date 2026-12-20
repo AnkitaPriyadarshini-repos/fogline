@@ -19,28 +19,7 @@
 
 ## AWS Event-Driven Architecture
 
-```text
-+--------------------+      HTTPS      +------------------------------------+
-|  Next.js App       | <-------------> |  Next.js API Routes (Amplify SSR)  |
-|  (Passenger/Ops)   |                 |  GET  /api/health, GET/POST /trips |
-+--------------------+                 |  POST /simulate /poll /reanchor    |
-+--------------------+   Signed JSON   |  POST /webhook /ingest/webhook     |
-|  Generic Webhook   | --------------> +-----------------+------------------+
-|  (HMAC-SHA256)     |   (Fail-closed)                   |
-+--------------------+                                   v
-+--------------------+     5m Cron     +-----------------+------------------+     Publish     +-------------------+
-|  Amazon            | --------------> |  AWS Lambda                        | --------------> |  Amazon SNS       |
-|  EventBridge       |  (rate: 5 min)  |  risk-evaluator (EMF staleness)    | (10/hr Cap +    |  fogline-alerts   |
-+--------------------+                 +--------+--------+------------------+  DynamoDB Lock) +-------------------+
-                                                |        |
-                                 Retries=2 /    |        | Read / Write
-                                 onFailure SQS  v        v
-+--------------------+                 +--------+--------+------------------+   3 CW Alarms   +-------------------+
-|  SQS Dead-Letter   | <-------------- |  Amazon DynamoDB                   | --------------> |  SNS Ops Topic    |
-|  fogline-evaluator |                 |  FoglineTrips (trips/locks/cap/cfg)|  (Stale>600s,  | fogline-ops-alerts|
-|       -dlq         |                 +------------------------------------+   Errors, DLQ)  +-------------------+
-+--------------------+
-```
+![Fogline AWS Event-Driven Architecture](./docs/images/architecture.svg)
 
 ---
 
