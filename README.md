@@ -2,9 +2,9 @@
 
 **Fogline** monitors multi-leg Indian railway winter fog corridors on AWS (`Amplify`, `EventBridge`, `Lambda`, `DynamoDB`, `SNS`, `SQS`, `CloudWatch`)—computing transfer risk deterministically, recommending the earliest viable fallback train, and enforcing atomic DynamoDB deduplication plus a global hourly publish cap.
 
-- **Who is this for:** Passengers traveling on **separate tickets (broken journeys)** where the first ticket terminates at a fog-prone junction and the second is booked independently—so a missed transfer leaves the onward ticket unprotected unless you rebook or cancel in time.
-- **Live App (AWS Amplify):** https://main.dy3m6l0h1cobn.amplifyapp.com
 - **Demo Video (<3 min):** `TODO: [ADD_YOUTUBE_URL_AFTER_RECORDING]`
+- **Live App (AWS Amplify):** https://main.dy3m6l0h1cobn.amplifyapp.com
+- **Who is this for:** Passengers traveling on **separate tickets (broken journeys)** where the first ticket terminates at a fog-prone junction and the second is booked independently—so a missed transfer leaves the onward ticket unprotected unless you rebook or cancel in time.
 
 ![Fogline Command Board Screenshot](./docs/screenshot.png)
 
