@@ -75,8 +75,7 @@ for pair in \
   fi
 done
 
-PY_STATUS=0
-printf '%s\n%s\n' "$HEALTH_JSON" "$TRIPS_RAW" | python3 - <<'PY' || PY_STATUS=$?
+PY_SCRIPT=$(cat <<'PY'
 import json
 import re
 import sys
@@ -202,6 +201,10 @@ else:
 if failed:
     sys.exit(1)
 PY
+)
+
+PY_STATUS=0
+printf '%s\n%s\n' "$HEALTH_JSON" "$TRIPS_RAW" | python3 -c "$PY_SCRIPT" || PY_STATUS=$?
 
 if [ "$AUTH_FAIL" != "0" ] || [ "$PY_STATUS" != "0" ]; then
   echo "FAIL: Live audit failed."
