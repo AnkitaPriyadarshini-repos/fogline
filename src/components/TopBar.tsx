@@ -2,12 +2,15 @@
 
 import {
   Bell,
+  FileCheck2,
   Layers,
   Plus,
   RefreshCw,
+  Scale,
   TrainFront,
   Webhook,
 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { formatIstTime } from "@/lib/format";
 import type { BackendMode } from "@/lib/types";
@@ -117,9 +120,28 @@ export function TopBar({
 
           {/* Center/Right: Single-Row Sleek Navigation & Actions */}
           <div className="flex items-center gap-1.5 sm:gap-2">
+            <Link
+              href="/judge"
+              aria-label="Open read-only judge replay"
+              className="hidden items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-indigo-200 transition-colors hover:bg-white/10 hover:text-white lg:inline-flex"
+            >
+              <Scale className="h-3.5 w-3.5" />
+              <span>Judge Replay</span>
+            </Link>
+
+            <Link
+              href="/evidence"
+              aria-label="Open sanitized evidence pack"
+              className="hidden items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-emerald-200 transition-colors hover:bg-white/10 hover:text-white lg:inline-flex"
+            >
+              <FileCheck2 className="h-3.5 w-3.5" />
+              <span>Evidence</span>
+            </Link>
+
             <button
               type="button"
               onClick={onScrollToCorridors}
+              aria-label="Scroll to monitored corridors"
               className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-white md:inline-flex"
             >
               <TrainFront className="h-3.5 w-3.5 text-slate-400" />
@@ -129,6 +151,7 @@ export function TopBar({
             <button
               type="button"
               onClick={onOpenArchitecture}
+              aria-label="Open AWS architecture diagram"
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
             >
               <Layers className="h-3.5 w-3.5 text-emerald-400" />
@@ -138,6 +161,7 @@ export function TopBar({
             <button
               type="button"
               onClick={onOpenWebhook}
+              aria-label="Open webhook simulator"
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
             >
               <Webhook className="h-3.5 w-3.5 text-indigo-300" />
@@ -148,6 +172,7 @@ export function TopBar({
               type="button"
               disabled={isPolling}
               onClick={onPollAll}
+              aria-label="Sync and evaluate corridors via EventBridge"
               title="Trigger EventBridge scan across all corridors"
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-all hover:border-amber-400/45 hover:bg-white/10 active:scale-[0.98] disabled:opacity-60"
             >
@@ -164,6 +189,7 @@ export function TopBar({
             <button
               type="button"
               onClick={onOpenAlertLog}
+              aria-label={`Open SNS alert log (${alertCount} alerts)`}
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-all hover:bg-white/10 active:scale-[0.98]"
             >
               <Bell className="h-3.5 w-3.5 text-rose-400" />
@@ -176,7 +202,8 @@ export function TopBar({
             <button
               type="button"
               onClick={onOpenAddModal}
-              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-[#4F46E5] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#4338CA] active:scale-[0.98]"
+              aria-label="Add monitored two-leg railway trip"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-[#4F46E5] px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#4338CA] active:scale-[0.98] sm:px-3"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Add Trip</span>

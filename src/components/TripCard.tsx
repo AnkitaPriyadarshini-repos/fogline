@@ -590,7 +590,7 @@ export function TripCard({
                     ? `Live now · Open-Meteo ${trip.liveWeather.stationCode} (${liveVisText} · ${trip.liveWeather.relativeHumidityPct}% RH)`
                     : trip.visibilityMeters !== undefined
                       ? `Scenario visibility override (${forecast.visibilityMeters}m, not now)`
-                      : `Live now · fallback visibility (${forecast.visibilityMeters}m)`}
+                      : "Live weather unavailable"}
                 </span>
                 <span className="font-semibold text-slate-600">
                   Fog heuristic projection:

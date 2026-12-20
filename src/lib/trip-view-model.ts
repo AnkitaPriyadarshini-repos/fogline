@@ -16,14 +16,16 @@ export function buildTripCardViewModel(
   trip: TripRecord,
   nowMs: number = Date.now()
 ): TripCardViewModel {
-  const liveVisText = trip.liveWeather
-    ? formatLiveVisibilityCondition(trip.liveWeather.visibilityMeters)
-    : "fallback visibility";
+  const isLiveOpenMeteo = trip.liveWeather?.source === "OPEN_METEO";
+  const liveVisText =
+    isLiveOpenMeteo && trip.liveWeather
+      ? formatLiveVisibilityCondition(trip.liveWeather.visibilityMeters)
+      : null;
 
   const liveNowLabel =
-    trip.liveWeather?.source === "OPEN_METEO"
+    isLiveOpenMeteo && liveVisText
       ? `Live now · Open-Meteo (${liveVisText})`
-      : `Live now · Open-Meteo fallback (${liveVisText})`;
+      : "Live weather unavailable";
 
   const arrIst = formatIstTime(trip.leg1.scheduledArr);
   const scenarioTimeLabel = `Scenario fog event at ${arrIst} IST at ${trip.leg1.toCode} (+${trip.currentDelayMin}m, not now)`;

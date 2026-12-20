@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-20T06:51:18.707Z",
+  "generatedAt": "2026-12-20T07:51:02.135Z",
   "source": "vitest-json",
   "totalSuites": 14,
-  "totalTests": 59,
-  "passedTests": 59,
+  "totalTests": 60,
+  "passedTests": 60,
   "suites": [
     {
       "file": "risk-engine.test.ts",
@@ -72,8 +72,8 @@
     },
     {
       "file": "trip-view-model.test.ts",
-      "passed": 1,
-      "total": 1
+      "passed": 2,
+      "total": 2
     }
   ]
 }

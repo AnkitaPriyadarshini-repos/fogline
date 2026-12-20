@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
   BellRing,
   Check,
@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatAuditTimestamp } from "@/lib/format";
 import type {
@@ -665,6 +666,7 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
   }
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen overflow-x-hidden fog-atmosphere-bg">
       <TopBar
         mode={snapshot.mode}
@@ -712,7 +714,7 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
               <div
                 role="dialog"
                 aria-label="Demo controls and limits"
-                className="absolute right-0 top-11 z-40 w-80 rounded-xl border border-[#C7D2FE] bg-white p-3.5 text-xs text-slate-700 shadow-xl"
+                className="absolute left-0 top-11 z-40 w-[calc(100vw-2rem)] max-w-xs rounded-xl border border-[#C7D2FE] bg-white p-3.5 text-xs text-slate-700 shadow-xl sm:left-auto sm:right-0 sm:w-80"
               >
                 <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
                   <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#0F172A]">
@@ -848,7 +850,11 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
         )}
 
         {errorBanner && (
-          <div className="mb-4 flex items-center justify-between rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 font-mono text-xs text-[#DC2626]">
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 font-mono text-xs text-[#DC2626]"
+          >
             <span>{errorBanner}</span>
             <button
               type="button"
@@ -1135,9 +1141,21 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
               commercial plan or IMD/METAR feed).
             </span>
             <span className="font-medium text-slate-700">
-              Timetable basis: approximate (HWH→CNB→NDLS uses approximate overnight
-              12305→12033 published slots; BBS &amp; LKO use fixed illustrative replay
-              windows; confirm on NTES/IRCTC). Global SNS cap: 10 alerts/hr.
+              Timetables approximate (confirm on NTES/IRCTC) · Global SNS cap: 10
+              alerts/hr ·{" "}
+              <Link
+                href="/judge"
+                className="font-semibold text-[#4F46E5] underline underline-offset-2"
+              >
+                Read-only Replay (/judge)
+              </Link>{" "}
+              ·{" "}
+              <Link
+                href="/evidence"
+                className="font-semibold text-[#059669] underline underline-offset-2"
+              >
+                Evidence (/evidence)
+              </Link>
             </span>
           </div>
         </footer>
@@ -1148,6 +1166,8 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
         {toast && (
           <motion.div
             key={toast.id}
+            role="status"
+            aria-live="polite"
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 16 }}
@@ -1265,5 +1285,6 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
         onSubmitWebhook={handleWebhookIngest}
       />
     </div>
+    </MotionConfig>
   );
 }

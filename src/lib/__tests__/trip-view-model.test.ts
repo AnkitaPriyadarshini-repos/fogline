@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { clearFogWeatherCache, fetchJunctionFogWeather } from "../fog-weather";
 import { createSeedState } from "../sample-routes";
 import { buildTripCardViewModel } from "../trip-view-model";
 
@@ -32,5 +33,27 @@ describe("trip-view-model: live-now vs scenario-time card labels", () => {
       );
       expect(vmWithLiveWeather.timetableBasisLabel).toBe("Timetable: approximate");
     }
+  });
+
+  it("renders neutral 'Live weather unavailable' when Open-Meteo fetch fails while keeping scenario label", async () => {
+    clearFogWeatherCache();
+    const refNow = new Date("2026-12-19T14:00:00.000Z");
+    const { trips } = createSeedState(refNow);
+    const bbs = trips[0];
+
+    const failingFetch: typeof fetch = async () => {
+      throw new Error("Simulated Open-Meteo network failure");
+    };
+    const weatherResult = await fetchJunctionFogWeather(bbs.leg1.toCode, failingFetch);
+    expect(weatherResult.source).toBe("SIMULATED_FALLBACK");
+
+    const vm = buildTripCardViewModel(
+      { ...bbs, liveWeather: weatherResult },
+      refNow.getTime()
+    );
+    expect(vm.liveNowLabel).toBe("Live weather unavailable");
+    expect(vm.scenarioTimeLabel).toMatch(
+      /^Scenario fog event at \d{2}:\d{2} IST at HWH \(\+\d+m, not now\)$/
+    );
   });
 });
