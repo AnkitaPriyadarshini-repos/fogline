@@ -1,18 +1,33 @@
-# FOGLINE — Event-Driven Winter Fog Connection Risk Engine
+<div align="center">
 
-**Fogline** monitors two-leg separate-ticket railway journeys on AWS (`Amplify`, `EventBridge`, `Lambda`, `DynamoDB`, `SNS`, `SQS`, `CloudWatch`), computing deterministic transfer margins before the junction, surfacing the earliest viable recovery train, and enforcing per-cycle DynamoDB dedupe locks plus a global hourly SNS publish cap.
+# FOGLINE
 
-- **Demo Video (<3 min):** `TODO: [ADD_YOUTUBE_URL_AFTER_RECORDING]`
-- **Live App (AWS Amplify):** https://main.dy3m6l0h1cobn.amplifyapp.com
-- **Who is this for:** Passengers traveling on **separate tickets (broken journeys)** where Leg 1 ends at a fog-prone junction and Leg 2 is booked independently—so a missed transfer leaves the onward ticket at risk unless you rebook or cancel under IRCTC rules.
+**Event-driven winter fog connection risk engine for separate-ticket Indian railway journeys on AWS.**
+
+[![Live App](https://img.shields.io/badge/Live_App-AWS_Amplify-059669?style=flat-square)](https://main.dy3m6l0h1cobn.amplifyapp.com)
+[![AWS Amplify Gen 2](https://img.shields.io/badge/AWS-Amplify_Gen_2-F59E0B?style=flat-square)](./amplify/backend.ts)
+[![Next.js 15](https://img.shields.io/badge/Next.js-15_App_Router-0B1220?style=flat-square)](./package.json)
+[![Vitest 60/60](https://img.shields.io/badge/Vitest-60%2F60_Passing-4F46E5?style=flat-square)](./src/lib/evidence-tests.json)
+[![Region ap-southeast-2](https://img.shields.io/badge/Region-ap--southeast--2-334155?style=flat-square)](./docs/ARCHITECTURE-AND-COSTS.md)
+[![Open-Meteo CC BY 4.0](https://img.shields.io/badge/Weather-Open--Meteo_CC_BY_4.0-0284C7?style=flat-square)](https://open-meteo.com/)
+
+**Demo Video (< 3 min):** `TODO: [ADD_YOUTUBE_URL_AFTER_RECORDING]`  
+**[Open Live Dashboard](https://main.dy3m6l0h1cobn.amplifyapp.com)** · **[Read-Only Judge Replay (`/judge`)](https://main.dy3m6l0h1cobn.amplifyapp.com/judge)** · **[Sanitized Evidence (`/evidence`)](https://main.dy3m6l0h1cobn.amplifyapp.com/evidence)**
+
+<!-- TODO: Swap the hero visual below once a live dashboard screenshot is placed at ./public/evidence/alert-email-and-dashboard.png -->
+![Fogline AWS Event-Driven Architecture](./docs/images/architecture.svg)
+
+</div>
+
+**Who is this for:** Passengers traveling on **separate tickets (broken journeys)** where Leg 1 terminates at a fog-prone junction (`HWH`, `CNB`, `MB`) and Leg 2 is booked independently—so a missed transfer leaves the onward ticket at risk unless you rebook or cancel under IRCTC rules.
 
 ---
 
 ## Judge Path in 90 Seconds
 
-1. **Step through the deterministic math with zero limits or SNS noise:** Open [/judge](https://main.dy3m6l0h1cobn.amplifyapp.com/judge) (`REPLAY: no alerts are sent from this page`) and click `+15m` then `+45m` on `BBS → HWH → NDLS` to watch `SAFE -> WATCH -> MISS_LIKELY`, fallback train `12273`, and the latest logged SNS alert.
-2. **Inspect the live dashboard & execution trace:** Open [the main dashboard](https://main.dy3m6l0h1cobn.amplifyapp.com) to inspect `Live now · Open-Meteo` visibility, fixed-cycle anchored scenario timings, `+30m / +60m / +90m` heuristic delay projections, and the AWS `Execution Trace` (`Event ID`, `DynamoDB`, `Lambda`, conditional lock status, and `SNS MessageId`).
-3. **Verify the architecture & safety evidence:** Open [/evidence](https://main.dy3m6l0h1cobn.amplifyapp.com/evidence) for the sanitized AWS diagram, Well-Architected mapping, single-source CloudWatch alarm thresholds, and Vitest test coverage (`60 / 60` across `14` suites), or run `bash scripts/verify-live.sh "https://main.dy3m6l0h1cobn.amplifyapp.com"`.
+1. **Step through deterministic margin math with zero rate-limit or SNS noise:** Open [/judge](https://main.dy3m6l0h1cobn.amplifyapp.com/judge) (`REPLAY: no alerts are sent from this page`) and click `+15m` then `+45m` on `BBS → HWH → NDLS` to watch `SAFE -> WATCH -> MISS_LIKELY`, fallback train `12273`, and the latest logged SNS alert.
+2. **Inspect the live dashboard & AWS execution trace:** Open [the main dashboard](https://main.dy3m6l0h1cobn.amplifyapp.com) to inspect `Live now · Open-Meteo` visibility, fixed-cycle anchored scenario timings, `+30m / +60m / +90m` heuristic delay projections, and the `Execution Trace` (`Event ID`, `DynamoDB`, `Lambda`, conditional lock status, and `SNS MessageId`).
+3. **Verify architecture, alarms, & tests:** Open [/evidence](https://main.dy3m6l0h1cobn.amplifyapp.com/evidence) for the sanitized AWS diagram, Well-Architected mapping, single-source CloudWatch alarm thresholds, and test summary (`60 / 60` across `14` suites), or run `bash scripts/verify-live.sh "https://main.dy3m6l0h1cobn.amplifyapp.com"`.
 
 ---
 
@@ -59,11 +74,12 @@
 
 ## Detailed Documentation
 
-- [Read-Only Judge Replay](/judge) & [Sanitized Evidence Pack](/evidence)
+- [Read-Only Judge Replay (/judge)](https://main.dy3m6l0h1cobn.amplifyapp.com/judge) & [Sanitized Evidence Pack (/evidence)](https://main.dy3m6l0h1cobn.amplifyapp.com/evidence)
 - [Timetables & Sources](./docs/TIMETABLES.md)
 - [Architecture, Scoring Formulas & Cost Math](./docs/ARCHITECTURE-AND-COSTS.md)
 - [Live Verification Script & Guide](./docs/VERIFY.md) (`bash scripts/verify-live.sh "https://main.dy3m6l0h1cobn.amplifyapp.com"`)
 - [Alarm & DLQ Owner Proof Runbook](./docs/PROVE-ALARMS.md)
 - [Hackathon Submission Pack](./docs/SUBMISSION.md)
 - [Demo Script (< 3 min)](./docs/DEMO-SCRIPT.md)
+- [Release Checklist & Rollback Runbook](./docs/RELEASE-CHECKLIST.md)
 - [Unit & Route Tests (`npm test`)](./src/lib/evidence-tests.json) — **60 / 60 passing** across 14 Vitest suites
