@@ -141,7 +141,7 @@ export function AlertDispatchDrawer({
             <div className="flex-1 space-y-3 overflow-y-auto p-5">
               {alerts.length === 0 ? (
                 <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-6 text-center font-mono text-xs text-slate-600">
-                  No SNS events recorded yet. Simulate +45m fog delay or fire a live webhook to trigger MISS_LIKELY dispatch.
+                  No SNS events recorded yet. Simulate +45m fog delay or send a signed webhook payload to trigger MISS_LIKELY dispatch.
                 </div>
               ) : (
                 alerts.map((alert) => {

@@ -116,7 +116,7 @@ export function WebhookModal({
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/55 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
-          aria-label="Live NTES and RailYatri Webhook Simulator"
+          aria-label="Signed Generic Webhook Simulator"
         >
           <div className="fixed inset-0" onClick={onClose} />
           <motion.div

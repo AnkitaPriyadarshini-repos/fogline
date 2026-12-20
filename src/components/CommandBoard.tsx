@@ -354,7 +354,7 @@ export function CommandBoard({ initialSnapshot, uiToken }: CommandBoardProps) {
         detail:
           data.suppressedCount > 0
             ? `${data.suppressedCount} duplicate SNS alert(s) suppressed`
-            : "All monitored corridors verified",
+            : "All monitored corridors evaluated",
       });
     } catch (err) {
       setErrorBanner(

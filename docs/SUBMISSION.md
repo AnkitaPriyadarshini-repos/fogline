@@ -5,7 +5,7 @@
 ---
 
 ## 50-Word Summary
-Fogline is an event-driven AWS monitoring engine for Indian railway passengers traveling on separate tickets across winter fog corridors. It evaluates connection margins deterministically before transfer junctions, surfaces the earliest viable fallback train, combines live Open-Meteo junction visibility with replayable scenario controls, and enforces per-cycle DynamoDB alert deduplication (`59` automated tests).
+Fogline is an event-driven AWS monitoring engine for Indian railway passengers traveling on separate tickets across winter fog corridors. It evaluates connection margins deterministically before transfer junctions, surfaces the earliest viable fallback train, combines live Open-Meteo junction visibility with replayable scenario controls, and enforces per-cycle DynamoDB alert deduplication (`60` automated tests).
 
 ---
 
@@ -25,7 +25,7 @@ Fogline models each corridor with a transparent deterministic pipeline rather th
 1. **Risk Calculation (`src/lib/risk-engine.ts`):** Computes `effectiveBufferMin = (leg2ScheduledDep - (leg1ScheduledArr + currentDelayMin)) - stationTransferMin` and `netMarginMin = effectiveBufferMin - personalBufferMin`. Classification is threshold-driven (`SAFE >= 20m`, `WATCH 0..19m`, `MISS_LIKELY < 0m`), alongside a sigmoid risk indicator scaled by assumed corridor fog multipliers.
 2. **Earliest Viable Recovery (`selectEarliestFallbackTrain`):** On `MISS_LIKELY`, selects the first Leg 2 candidate departing at least `stationTransferMin + 15m` after projected arrival, presenting net margin with personal buffer subtracted, one-click `.ics` calendar export, and localized English / हिन्दी / ଓଡ଼ିଆ alert text.
 3. **Serverless Execution & Durability (`amplify/backend.ts`):** Every 5 minutes, EventBridge triggers `risk-evaluator` Lambda, emitting CloudWatch Embedded Metric Format (`MaxTripStalenessSeconds`). Trip states, the server-side scenario anchor (`config#scenario-anchor`), durable `sentAlerts` receipts (never evicted by the 12-entry `auditTrail` rotation), per-journey-cycle `PutCommand` locks (`dedupe#<tripId>#<IST-date>#bucket-<n>`), and the atomic `10/hr` SNS publish cap live in DynamoDB `FoglineTrips`.
-4. **Honest Telemetry & Safety Boundaries:** Junction weather visibility and humidity come live from Open-Meteo (`Live now`), clearly separated from fixed-cycle `Scenario fog event at HH:MM IST (not now)` delay replays and `approximate` timetables (`docs/TIMETABLES.md`). Read-only `/judge` and `/evidence` pages let judges verify math, alarms, and test results (`59 / 59` passing across `14` Vitest suites) without consuming quotas or secrets.
+4. **Honest Telemetry & Safety Boundaries:** Junction weather visibility and humidity come live from Open-Meteo (`Live now`), clearly separated from fixed-cycle `Scenario fog event at HH:MM IST (not now)` delay replays and `approximate` timetables (`docs/TIMETABLES.md`). Read-only `/judge` and `/evidence` pages let judges verify math, alarms, and test results (`60 / 60` passing across `14` Vitest suites) without consuming quotas or secrets.
 
 ---
 

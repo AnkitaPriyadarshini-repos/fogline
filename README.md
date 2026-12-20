@@ -12,7 +12,7 @@
 
 1. **Step through the deterministic math with zero limits or SNS noise:** Open [/judge](https://main.dy3m6l0h1cobn.amplifyapp.com/judge) (`REPLAY: no alerts are sent from this page`) and click `+15m` then `+45m` on `BBS → HWH → NDLS` to watch `SAFE -> WATCH -> MISS_LIKELY`, fallback train `12273`, and the latest logged SNS alert.
 2. **Inspect the live dashboard & execution trace:** Open [the main dashboard](https://main.dy3m6l0h1cobn.amplifyapp.com) to inspect `Live now · Open-Meteo` visibility, fixed-cycle anchored scenario timings, `+30m / +60m / +90m` heuristic delay projections, and the AWS `Execution Trace` (`Event ID`, `DynamoDB`, `Lambda`, conditional lock status, and `SNS MessageId`).
-3. **Verify the architecture & safety evidence:** Open [/evidence](https://main.dy3m6l0h1cobn.amplifyapp.com/evidence) for the sanitized AWS diagram, Well-Architected mapping, single-source CloudWatch alarm thresholds, and Vitest test coverage (`59 / 59` across `14` suites), or run `bash scripts/verify-live.sh "https://main.dy3m6l0h1cobn.amplifyapp.com"`.
+3. **Verify the architecture & safety evidence:** Open [/evidence](https://main.dy3m6l0h1cobn.amplifyapp.com/evidence) for the sanitized AWS diagram, Well-Architected mapping, single-source CloudWatch alarm thresholds, and Vitest test coverage (`60 / 60` across `14` suites), or run `bash scripts/verify-live.sh "https://main.dy3m6l0h1cobn.amplifyapp.com"`.
 
 ---
 
@@ -66,4 +66,4 @@
 - [Alarm & DLQ Owner Proof Runbook](./docs/PROVE-ALARMS.md)
 - [Hackathon Submission Pack](./docs/SUBMISSION.md)
 - [Demo Script (< 3 min)](./docs/DEMO-SCRIPT.md)
-- [Unit & Route Tests (`npm test`)](./src/lib/evidence-tests.json) — **59 / 59 passing** across 14 Vitest suites
+- [Unit & Route Tests (`npm test`)](./src/lib/evidence-tests.json) — **60 / 60 passing** across 14 Vitest suites

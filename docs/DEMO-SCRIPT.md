@@ -38,10 +38,10 @@
   "Switching to Gmail, here is the live Amazon SNS email—matching the dashboard subject line, separate-booking warning, and exact IST projected arrival and fallback departure times."
 
 ### `1:35 – 1:55` · Deduplication (`DEDUPLICATED`) & Evidence Page (`20s`)
-- **Visual:** Back on dashboard, click **`+15m`** (or **`Sync`**) on `BBS → HWH → NDLS` → point to **`DEDUPLICATED`** (`0` duplicate emails sent), then open `/evidence` showing the architecture SVG, Well-Architected table, CloudWatch alarm thresholds, and `59/59` test summary.
+- **Visual:** Back on dashboard, click **`+15m`** (or **`Sync`**) on `BBS → HWH → NDLS` → point to **`DEDUPLICATED`** (`0` duplicate emails sent), then open `/evidence` showing the architecture SVG, Well-Architected table, CloudWatch alarm thresholds, and `60/60` test summary.
 - **Caption:** `Per-cycle DynamoDB lock + 10/hr cap prevents spam`
 - **Voiceover:**  
-  "Re-triggering in the same daily journey cycle is atomically suppressed by DynamoDB conditional locks (`DEDUPLICATED`) plus a global 10-per-hour SNS cap. And `/evidence` collects our architecture diagram, Well-Architected mapping, CloudWatch DLQ/staleness alarms, and `59` automated tests."
+  "Re-triggering in the same daily journey cycle is atomically suppressed by DynamoDB conditional locks (`DEDUPLICATED`) plus a global 10-per-hour SNS cap. And `/evidence` collects our architecture diagram, Well-Architected mapping, CloudWatch DLQ/staleness alarms, and `60` automated tests."
 
 ### `1:55 – 2:15` · Live Read-Only Security & Parity Script (`20s`)
 - **Visual:** Terminal running (no secrets or `curl` tokens on screen):

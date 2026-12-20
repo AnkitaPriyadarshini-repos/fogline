@@ -65,7 +65,7 @@ export function CorridorSchematic({
   return (
     <section
       id="corridor-schematic"
-      aria-label="Live Indian Railways fog corridor schematic"
+      aria-label="Monitored Indian Railways fog corridor schematic (scenario replay)"
       className="relative overflow-hidden rounded-2xl border border-slate-800/90 bg-[#0B1220] p-4 text-white shadow-lg shadow-slate-900/10"
       style={{
         backgroundImage:
